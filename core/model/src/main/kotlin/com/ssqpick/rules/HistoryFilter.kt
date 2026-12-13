@@ -143,15 +143,15 @@ object HistoryFilter {
             return draws.any { draw -> tiers.any { hits(draft, draw.toDraw(), it) } }
         }
 
-        var redMask = 0
-        for (n in reds) redMask = redMask or (1 shl (n - 1))
+        var redMask = 0L
+        for (n in reds) redMask = redMask or (1L shl (n - 1))
         var blueMask = 0
         for (n in blues) blueMask = blueMask or (1 shl (n - 1))
         val redCount = reds.size
         val blueCount = blues.size
 
         for (draw in draws) {
-            val redHits = Integer.bitCount(redMask and draw.redMask)
+            val redHits = java.lang.Long.bitCount(redMask and draw.redMask)
             val blueHit = blueMask and (1 shl (draw.blue - 1)) != 0
             val hasOtherRed = redCount > redHits
             val hasOtherBlue = blueCount > if (blueHit) 1 else 0
@@ -169,13 +169,13 @@ object HistoryFilter {
     }
 
     /** 预先把开奖红球压成位掩码，避免每次尝试都重新 count/contains。 */
-    private class IndexedDraw(val redMask: Int, val blue: Int, val source: Draw) {
+    private class IndexedDraw(val redMask: Long, val blue: Int, val source: Draw) {
         fun toDraw(): Draw = source
 
         companion object {
             fun of(draw: Draw): IndexedDraw {
-                var mask = 0
-                for (n in draw.red) mask = mask or (1 shl (n - 1))
+                var mask = 0L
+                for (n in draw.red) mask = mask or (1L shl (n - 1))
                 return IndexedDraw(redMask = mask, blue = draw.blue, source = draw)
             }
         }

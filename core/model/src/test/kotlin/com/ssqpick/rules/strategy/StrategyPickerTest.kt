@@ -105,6 +105,31 @@ class StrategyPickerTest {
     }
 
     @Test
+    fun `HMM 和注意力偏好持续热号与最近一期`() {
+        val hmmDraws = (0 until 60).map { i ->
+            val others = (2..33).filter { it != 7 }.shuffled(kotlin.random.Random(i)).take(5)
+            draw((others + 7).sorted(), (i % 16) + 1, i)
+        }
+        val hmmPick = StrategyPicker.recommend(
+            StrategyConfig(StrategyKind.HMM, 6, 1, lookback = 60),
+            hmmDraws,
+        )
+        assertTrue("HMM 应偏爱持续出现的 7：${hmmPick.reds}", 7 in hmmPick.reds)
+
+        val attentionDraws = (0 until 40).map { i ->
+            draw((1..33).shuffled(kotlin.random.Random(i + 20)).take(6), (i % 16) + 1, i)
+        } + draw(listOf(1, 2, 3, 4, 5, 6), 1, 40)
+        val attentionPick = StrategyPicker.recommend(
+            StrategyConfig(StrategyKind.ATTENTION, 6, 1, lookback = attentionDraws.size),
+            attentionDraws,
+        )
+        assertTrue(
+            "注意力应偏爱最近一期的号码：${attentionPick.reds}",
+            attentionPick.reds.any { it in 1..6 },
+        )
+    }
+
+    @Test
     fun `综合排序和衰减也能给出合法推荐`() {
         val draws = (0 until 80).map { i ->
             draw((1..33).shuffled(kotlin.random.Random(i + 7)).take(6), (i % 16) + 1, i)

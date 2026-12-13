@@ -42,6 +42,7 @@ class DraftBacktestTest {
         assertEquals(1L, r.redHitBets[0])
         assertEquals(1L, r.blueHitBets)
         assertEquals(1L, r.winningBets)
+        assertEquals(1L, r.winningDraws)
         assertEquals(mapOf(PrizeTier.THIRD to 1L), r.tierCounts)
         assertEquals(2L * 2L, r.costYuan)
         assertEquals(PrizeTier.THIRD.fixedAmountYuan, r.prizeYuan)
@@ -50,6 +51,35 @@ class DraftBacktestTest {
         assertEquals((r.prizeYuan - r.costYuan).toDouble(), r.cumulativeNet.last().toDouble(), 1e-3)
         // 第一期中三等奖 +2998，第二期花钱 −2 → 净 +2996
         assertEquals(2996.0, r.cumulativeNet.last().toDouble(), 1e-3)
+    }
+
+    @Test
+    fun `倒序输入也按时间正序累计`() {
+        // 同一组号：第 1 期三等奖 +2998，第 2 期未中 -2 → 末点 2996。
+        val draft = TicketDraft(redPicked = setOf(1, 2, 3, 4, 5, 7), bluePicked = setOf(7))
+        val first = draw("2026001", listOf(1, 2, 3, 4, 5, 6), 7)
+        val second = draw("2026002", listOf(10, 11, 12, 13, 14, 15), 8)
+
+        val r = backtest(draft, listOf(second, first))
+
+        assertEquals(2, r.draws)
+        assertEquals(4L, r.costYuan)
+        assertEquals(1L, r.winningDraws)
+        assertEquals(2998.0, r.cumulativeNet[0].toDouble(), 1e-3)
+        assertEquals(2996.0, r.cumulativeNet.last().toDouble(), 1e-3)
+        assertEquals((r.prizeYuan - r.costYuan).toDouble(), r.cumulativeNet.last().toDouble(), 1e-3)
+    }
+
+    @Test
+    fun `33号与1号不会串位`() {
+        // 修复前的 Int 掩码把 33 映射到第 0 位，会误算成中了 1 号。
+        val draft = TicketDraft(redPicked = setOf(33, 2, 3, 4, 5, 6), bluePicked = setOf(1))
+        val d = draw("2026001", listOf(1, 10, 11, 12, 13, 14), 2)
+
+        val r = backtest(draft, listOf(d))
+
+        assertEquals(1L, r.redHitBets[0])
+        assertEquals(0L, r.redHitBets[1] ?: 0L)
     }
 
     @Test

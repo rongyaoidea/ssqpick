@@ -22,6 +22,7 @@ ssqpick/
 │   │                   HistoryScanner（历史战绩）
 │   │                   sim/Simulation（理论随机/历史重放、预算、分位、回撤）
 │   │                   strategy/StrategyPicker（历史统计打分选号）
+│   │                   strategy/StrategyBacktest（逐期 walk-forward 回测 + 自动选窗）
 │   │                   OddsInfo（概率说明）
 │   ├── store/         Android 库 —— 数据层
 │   │   ├── network/   ktor 客户端，官方开奖公告接口
@@ -71,14 +72,18 @@ ssqpick/
 
 **6. 模拟实验室用同一套规则做风险沙盘。** 理论随机 / 历史重放、每期机选 / 我的复式、
 预算耗尽、收益分位、最大回撤、奖级命中 vs 理论都走 `TicketMasks` + `TicketRules`，
-不另写一套对奖。实验是“如果一直这样买”的分布，不是下一期预测；
-“最好路径”通常来自一次头奖，不能当成策略可复制。
+不另写一套对奖；红球掩码用 Long 存 33 位，33 号不会和 1 号串位。实验是“如果一直
+这样买”的分布，不是下一期预测；“最好路径”通常来自一次头奖，不能当成策略可复制。
 
 **7. 策略选号只做历史打分。** 贝叶斯后验、指数衰减、遗漏回归、马尔可夫转移、
-综合排序五种方法，用户选红/蓝数量和回看窗口后生成推荐并填入草稿。
+隐马尔可夫（HMM）、注意力加权、共现图 PageRank、综合排序八种方法，用户选红/蓝数量后
+生成推荐并填入草稿。回看窗口默认「自动」：对 30/50/100/200/500/1000/全部各做近 200 期
+walk-forward，按回测奖金择优；这是样本内择优，不宣称未来最优。手动窗口也保留。
+这些是轻量统计/图模型（纯 Kotlin，可离线），不是大模型推理。
 `docs/STRATEGY_STUDY.md` 的 2019–2026 walk-forward 研究没有找到稳定最优窗口：
-30/50/100/200/500/1000 期与全历史的差异基本在噪声内，因此默认 100 期只是产品选择，
-**不宣称能提高中奖概率**。
+30/50/100/200/500/1000 期与全历史的差异基本在噪声内，因此**不宣称能提高中奖概率**。
+策略选号下方另有逐期回测：每期只用该期之前的开奖重新推荐，
+再与当期开奖对奖；它和固定号码的「守号回测」口径不同，结果不要混着看。
 
 **8. 账本、预算、备份都属于"记录"，不是"预测"。** 复盘页按真实「记录购买」算投入、
 奖金与本月预算；数据页检查缺期/号码/奖金字段是否完整；备份只导出自己的号码与购买记录，
@@ -121,7 +126,7 @@ ssqpick/
 - [AGENTS.md](AGENTS.md) —— 构建命令与环境注意事项
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) —— 模块职责与数据流
 - [docs/SIM_LAB.md](docs/SIM_LAB.md) —— 模拟实验室口径、指标与规模上限
-- [docs/STRATEGY_STUDY.md](docs/STRATEGY_STUDY.md) —— 策略选号的窗口研究（walk-forward）
+- [docs/STRATEGY_STUDY.md](docs/STRATEGY_STUDY.md) —— 策略选号的窗口研究（walk-forward）与 App 内逐期回测口径
 - [docs/OMISSION_STREAK_STUDY.md](docs/OMISSION_STREAK_STUDY.md) —— 遗漏、连开、重号与连号对下一期的影响
 - [docs/COVERAGE.md](docs/COVERAGE.md) —— 预算覆盖助手：规则、概率与边界
 - [UI_UX.md](UI_UX.md) —— 界面结构与设计说明

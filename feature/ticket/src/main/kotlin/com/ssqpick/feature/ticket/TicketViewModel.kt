@@ -33,10 +33,13 @@ import com.ssqpick.rules.ledgerOf
 import com.ssqpick.rules.monthlyLedger
 import com.ssqpick.rules.numberCoverage
 import com.ssqpick.rules.outcomeOf
+import com.ssqpick.rules.strategy.StrategyAutoWindow
+import com.ssqpick.rules.strategy.StrategyBacktest
 import com.ssqpick.rules.strategy.StrategyConfig
 import com.ssqpick.rules.strategy.StrategyKind
 import com.ssqpick.rules.strategy.StrategyPick
 import com.ssqpick.rules.strategy.StrategyPicker
+import com.ssqpick.rules.strategy.strategyBacktest
 import com.ssqpick.rules.summaryOf
 import com.ssqpick.rules.targetLabel
 import com.ssqpick.store.DrawRepository
@@ -95,7 +98,7 @@ data class PendingEntry(
     val periodLabel: String,
 )
 
-/** 回测的时间窗口。 */
+/** 守号回测的时间窗口。 */
 enum class BacktestRange(val label: String, val draws: Int?) {
     ALL("全部", null),
     LAST_100("近100期", 100),
@@ -106,15 +109,26 @@ enum class BacktestRange(val label: String, val draws: Int?) {
 data class StrategyUiState(
     val kind: StrategyKind = StrategyKind.BAYES,
     val lookback: Int? = StrategyPicker.DEFAULT_LOOKBACK,
+    /** true = 每次生成/回测前按近期回测奖金自动选窗；lookback 只作兜底。 */
+    val autoLookback: Boolean = true,
     val redCount: Int = 6,
     val blueCount: Int = 1,
     val busy: Boolean = false,
     val pick: StrategyPick? = null,
     val message: String? = null,
+    /** 逐期 walk-forward 回测结果；改参数时清空。 */
+    val backtest: StrategyBacktest? = null,
+    val backtestBusy: Boolean = false,
+    val backtestMessage: String? = null,
 ) {
     val betCount: Long get() = TicketRules.binom(redCount.toLong(), 6) * blueCount
     val priceYuan: Long get() = betCount * TicketRules.PRICE_YUAN
-    val lookbackLabel: String get() = lookback?.let { "$it 期" } ?: "全部"
+    val lookbackLabel: String
+        get() = when {
+            autoLookback -> (pick?.lookback ?: backtest?.lookback)?.let { "自动·$it 期" } ?: "自动"
+            lookback != null -> "$lookback 期"
+            else -> "全部"
+        }
 }
 
 /** 手选号码界面。 */
@@ -220,6 +234,7 @@ class TicketViewModel(
      */
     val backtest: StateFlow<DraftBacktest?> =
         combine(_ui, draws) { u, draws ->
+            // 仓库按 date DESC 返回：take(n) 取最近 n 期，backtest 内部再按升序累计。
             val window = u.backtestRange.draws?.let { n -> draws.take(n) } ?: draws
             if (u.draft.isValid) runBacktest(u.draft, window) else null
         }
@@ -410,6 +425,7 @@ class TicketViewModel(
                 strategy = _ui.value.strategy.copy(
                     kind = cfg.kind,
                     lookback = cfg.lookback,
+                    autoLookback = cfg.autoLookback,
                     redCount = cfg.redCount,
                     blueCount = cfg.blueCount,
                 ),
@@ -559,41 +575,83 @@ class TicketViewModel(
     // ---------------------------------------------------------------- 策略选号
 
     fun setStrategyKind(kind: StrategyKind) {
-        if (_ui.value.strategy.busy) return
+        if (_ui.value.strategy.busy || _ui.value.strategy.backtestBusy) return
         _ui.value = _ui.value.copy(
-            strategy = _ui.value.strategy.copy(kind = kind, pick = null, message = null),
+            strategy = _ui.value.strategy.copy(
+                kind = kind,
+                pick = null,
+                message = null,
+                backtest = null,
+                backtestMessage = null,
+            ),
         )
         persistStrategy()
     }
 
     fun setStrategyLookback(lookback: Int?) {
-        if (_ui.value.strategy.busy) return
+        if (_ui.value.strategy.busy || _ui.value.strategy.backtestBusy) return
         _ui.value = _ui.value.copy(
-            strategy = _ui.value.strategy.copy(lookback = lookback, pick = null, message = null),
+            strategy = _ui.value.strategy.copy(
+                lookback = lookback,
+                autoLookback = false,
+                pick = null,
+                message = null,
+                backtest = null,
+                backtestMessage = null,
+            ),
+        )
+        persistStrategy()
+    }
+
+    /** 自动选窗：每次生成/回测按近 200 期回测奖金挑一个窗口。 */
+    fun setStrategyAuto() {
+        if (_ui.value.strategy.busy || _ui.value.strategy.backtestBusy) return
+        _ui.value = _ui.value.copy(
+            strategy = _ui.value.strategy.copy(
+                autoLookback = true,
+                pick = null,
+                message = null,
+                backtest = null,
+                backtestMessage = null,
+            ),
         )
         persistStrategy()
     }
 
     fun setStrategyRedCount(value: Int) {
-        if (_ui.value.strategy.busy) return
+        if (_ui.value.strategy.busy || _ui.value.strategy.backtestBusy) return
         val red = value.coerceIn(TicketRules.RED_PICK, TicketRules.MAX_RED_COMPOUND)
         val maxBlue = maxBlueFor(red)
         val current = _ui.value.strategy
         val blue = current.blueCount.coerceIn(1, maxBlue)
         _ui.value = _ui.value.copy(
-            strategy = current.copy(redCount = red, blueCount = blue, pick = null, message = null),
+            strategy = current.copy(
+                redCount = red,
+                blueCount = blue,
+                pick = null,
+                message = null,
+                backtest = null,
+                backtestMessage = null,
+            ),
         )
         persistStrategy()
     }
 
     fun setStrategyBlueCount(value: Int) {
-        if (_ui.value.strategy.busy) return
+        if (_ui.value.strategy.busy || _ui.value.strategy.backtestBusy) return
         val blue = value.coerceIn(1, TicketRules.BLUE_TOTAL)
         val maxRed = maxRedFor(blue)
         val current = _ui.value.strategy
         val red = current.redCount.coerceIn(TicketRules.RED_PICK, maxRed)
         _ui.value = _ui.value.copy(
-            strategy = current.copy(redCount = red, blueCount = blue, pick = null, message = null),
+            strategy = current.copy(
+                redCount = red,
+                blueCount = blue,
+                pick = null,
+                message = null,
+                backtest = null,
+                backtestMessage = null,
+            ),
         )
         persistStrategy()
     }
@@ -606,6 +664,7 @@ class TicketViewModel(
                 redCount = s.redCount,
                 blueCount = s.blueCount,
                 lookback = s.lookback,
+                autoLookback = s.autoLookback,
             ),
         )
     }
@@ -617,7 +676,7 @@ class TicketViewModel(
     fun generateStrategy() {
         val state = _ui.value
         val cfg = state.strategy
-        if (cfg.busy) return
+        if (cfg.busy || cfg.backtestBusy) return
         val history = draws.replayCache.firstOrNull().orEmpty().asReversed()
         if (history.isEmpty()) {
             _ui.value = state.copy(
@@ -630,27 +689,43 @@ class TicketViewModel(
             redCount = cfg.redCount,
             blueCount = cfg.blueCount,
             lookback = cfg.lookback,
+            autoLookback = cfg.autoLookback,
         )
         _ui.value = state.copy(strategy = cfg.copy(busy = true, message = null))
         viewModelScope.launch {
             try {
+                val (resolved, autoChoice) = withContext(computeDispatcher) {
+                    if (config.autoLookback) {
+                        val choice = StrategyAutoWindow.choose(config, history)
+                        config.copy(lookback = choice.lookback, autoLookback = false) to choice
+                    } else {
+                        config to null
+                    }
+                }
                 val pick = withContext(computeDispatcher) {
-                    StrategyPicker.recommend(config, history)
+                    StrategyPicker.recommend(resolved, history)
                 }
                 val draft = TicketDraft(
                     redPicked = pick.reds.toSet(),
                     bluePicked = pick.blues.toSet(),
                 )
                 val latest = _ui.value
+                val autoSuffix = autoChoice?.let {
+                    if (it.periods > 0) {
+                        "；自动窗口 ${it.label}（近 ${it.periods} 期回测奖金最高）"
+                    } else {
+                        "；历史不足，自动选窗沿用 ${it.label}"
+                    }
+                }.orEmpty()
                 _ui.value = latest.copy(
                     draft = draft,
                     autoReds = pick.reds.toSet(),
                     autoBlues = pick.blues.toSet(),
-                    actionMessage = "已按${pick.kind.label}填入 ${pick.reds.size} 红 ${pick.blues.size} 蓝",
+                    actionMessage = "已按${pick.kind.label}填入 ${pick.reds.size} 红 ${pick.blues.size} 蓝$autoSuffix",
                     strategy = latest.strategy.copy(
                         busy = false,
                         pick = pick,
-                        message = "已填入选号草稿，可手改或直接保存。",
+                        message = "已填入选号草稿，可手改或直接保存。$autoSuffix",
                     ),
                 )
                 draftStorage.save(draft)
@@ -659,6 +734,98 @@ class TicketViewModel(
                     strategy = _ui.value.strategy.copy(
                         busy = false,
                         message = e.message ?: "生成失败，请重试",
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * 逐期 walk-forward 回测：第 t 期只用 t 之前的开奖重新推荐，再与第 t 期对奖。
+     *
+     * 与下面的「守号回测」不同：守号回测固定一组号码，回答“这组号期期买会怎样”；
+     * 这里回答“按这个策略每期换号，历史上会怎样”。
+     */
+    fun runStrategyBacktest() {
+        val state = _ui.value
+        val cfg = state.strategy
+        if (cfg.busy || cfg.backtestBusy) return
+        val history = draws.replayCache.firstOrNull().orEmpty().asReversed()
+        val config = StrategyConfig(
+            kind = cfg.kind,
+            redCount = cfg.redCount,
+            blueCount = cfg.blueCount,
+            lookback = cfg.lookback,
+            autoLookback = cfg.autoLookback,
+        )
+        val required = if (config.autoLookback) {
+            (StrategyAutoWindow.CANDIDATES.filterNotNull().minOrNull() ?: 30) + 1
+        } else {
+            StrategyBacktest.requiredDraws(config)
+        }
+        if (history.isEmpty()) {
+            _ui.value = state.copy(
+                strategy = cfg.copy(
+                    backtest = null,
+                    backtestMessage = "先同步开奖数据，回测才有历史可算。",
+                ),
+            )
+            return
+        }
+        if (history.size < required) {
+            _ui.value = state.copy(
+                strategy = cfg.copy(
+                    backtest = null,
+                    backtestMessage = "历史不足：当前 ${history.size} 期，至少需要 $required 期。",
+                ),
+            )
+            return
+        }
+        _ui.value = state.copy(
+            strategy = cfg.copy(backtest = null, backtestBusy = true, backtestMessage = null),
+        )
+        viewModelScope.launch {
+            try {
+                val (resolved, autoChoice) = withContext(computeDispatcher) {
+                    if (config.autoLookback) {
+                        val choice = StrategyAutoWindow.choose(config, history)
+                        config.copy(lookback = choice.lookback, autoLookback = false) to choice
+                    } else {
+                        config to null
+                    }
+                }
+                val result = withContext(computeDispatcher) {
+                    strategyBacktest(resolved, history)
+                }
+                val latest = _ui.value
+                val sameConfig = latest.strategy.kind == config.kind &&
+                    latest.strategy.redCount == config.redCount &&
+                    latest.strategy.blueCount == config.blueCount &&
+                    latest.strategy.lookback == config.lookback &&
+                    latest.strategy.autoLookback == config.autoLookback
+                _ui.value = latest.copy(
+                    strategy = latest.strategy.copy(
+                        backtestBusy = false,
+                        backtest = if (sameConfig) result.takeIf { it.periods > 0 } else null,
+                        backtestMessage = when {
+                            !sameConfig -> null
+
+                            result.periods == 0 -> "历史期数不足，无法回测。"
+
+                            autoChoice != null ->
+                                "自动选窗：${autoChoice.label}（近 ${autoChoice.periods} 期回测奖金最高）。"
+
+                            else -> null
+                        },
+                    ),
+                )
+            } catch (e: Exception) {
+                val latest = _ui.value
+                _ui.value = latest.copy(
+                    strategy = latest.strategy.copy(
+                        backtestBusy = false,
+                        backtest = null,
+                        backtestMessage = "回测失败：${e.message ?: e.javaClass.simpleName}",
                     ),
                 )
             }

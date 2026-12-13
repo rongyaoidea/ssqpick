@@ -52,6 +52,7 @@ class PrefsDraftStore(context: Context) : DraftStorage {
             redCount = prefs.getInt(KEY_STRATEGY_RED, 6),
             blueCount = prefs.getInt(KEY_STRATEGY_BLUE, 1),
             lookback = lookback,
+            autoLookback = prefs.getBoolean(KEY_STRATEGY_AUTO, true),
         )
     }.getOrNull()
 
@@ -61,6 +62,7 @@ class PrefsDraftStore(context: Context) : DraftStorage {
             .putInt(KEY_STRATEGY_RED, config.redCount)
             .putInt(KEY_STRATEGY_BLUE, config.blueCount)
             .putInt(KEY_STRATEGY_LOOKBACK, config.lookback ?: 0)
+            .putBoolean(KEY_STRATEGY_AUTO, config.autoLookback)
             .apply()
     }
 
@@ -80,6 +82,7 @@ class PrefsDraftStore(context: Context) : DraftStorage {
         const val KEY_STRATEGY_RED = "strategy_red"
         const val KEY_STRATEGY_BLUE = "strategy_blue"
         const val KEY_STRATEGY_LOOKBACK = "strategy_lookback"
+        const val KEY_STRATEGY_AUTO = "strategy_auto"
         const val KEY_MONTHLY_BUDGET = "monthly_budget_yuan"
     }
 }

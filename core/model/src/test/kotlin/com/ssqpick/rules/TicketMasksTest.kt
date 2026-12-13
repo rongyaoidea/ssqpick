@@ -22,6 +22,23 @@ class TicketMasksTest {
     )
 
     @Test
+    fun `33号与1号不会串位`() {
+        // Int 左移 32 会回绕到 1 号位；红球掩码必须是 Long。
+        val draft33 = TicketDraft(redPicked = setOf(33, 2, 3, 4, 5, 6), bluePicked = setOf(1))
+        val draw1 = draw(listOf(1, 10, 11, 12, 13, 14), 2)
+        assertEquals(mapOf(0 to 1L), TicketRules.redMatchCounts(draft33, draw1))
+
+        val draft1 = TicketDraft(redPicked = setOf(1, 2, 3, 4, 5, 6), bluePicked = setOf(1))
+        val draw33 = draw(listOf(33, 10, 11, 12, 13, 14), 2)
+        assertEquals(mapOf(0 to 1L), TicketRules.redMatchCounts(draft1, draw33))
+
+        // 1 和 33 同时出现时，两个都要算中。
+        val draftBoth = TicketDraft(redPicked = setOf(1, 33, 3, 4, 5, 6), bluePicked = setOf(1))
+        val drawBoth = draw(listOf(1, 33, 11, 12, 13, 14), 2)
+        assertEquals(mapOf(2 to 1L), TicketRules.redMatchCounts(draftBoth, drawBoth))
+    }
+
+    @Test
     fun `普通复式与胆拖的掩码判定与 Draw 判定一致`() {
         val rng = Random(20261116)
         repeat(500) {

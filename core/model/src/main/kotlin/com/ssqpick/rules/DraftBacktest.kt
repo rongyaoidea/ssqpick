@@ -23,6 +23,8 @@ data class DraftBacktest(
     val blueHitBets: Long,
     /** 中过奖的注·期（任意奖级）。 */
     val winningBets: Long,
+    /** 至少中过一注的期数。 */
+    val winningDraws: Long,
     /** 各奖级命中注数（只含 >0 的奖级）。 */
     val tierCounts: Map<PrizeTier, Long>,
     /** 假装期期都买的总投入（元）。 */
@@ -51,6 +53,7 @@ data class DraftBacktest(
             redHitBets = emptyMap(),
             blueHitBets = 0L,
             winningBets = 0L,
+            winningDraws = 0L,
             tierCounts = emptyMap(),
             costYuan = 0L,
             prizeYuan = 0L,
@@ -58,24 +61,34 @@ data class DraftBacktest(
     }
 }
 
+/**
+ * 固定票回测：同一组号码在每期都买一遍。
+ *
+ * [draws] 顺序不限；内部按日期升序累计，[DraftBacktest.cumulativeNet] 的
+ * 时间轴因此总是从早到晚。
+ */
 fun backtest(draft: TicketDraft, draws: List<Draw>): DraftBacktest {
     if (!TicketRules.validate(draft).isValid) return DraftBacktest.empty(draws.size)
     val bets = TicketRules.betCount(draft)
     val costPerDraw = bets * TicketRules.PRICE_YUAN
     val redAcc = HashMap<Int, Long>()
     val tierAcc = HashMap<PrizeTier, Long>()
-    val net = FloatArray(draws.size)
+    // 开奖库按日期倒序返回；回测轨迹必须从早到晚，否则 cumulativeNet 是反的。
+    val asc = draws.sortedWith(compareBy({ it.date }, { it.code }))
+    val net = FloatArray(asc.size)
     var netRun = 0L
     var blueHit = 0L
     var winning = 0L
+    var winningDraws = 0L
     var prize = 0L
-    for ((i, d) in draws.withIndex()) {
+    for ((i, d) in asc.withIndex()) {
         for ((k, rc) in TicketRules.redMatchCounts(draft, d)) {
             redAcc[k] = (redAcc[k] ?: 0L) + rc
         }
         blueHit += TicketRules.blueMatchCounts(draft, d).first
         // 一次遍历同时拿奖级分布与金额：奖级分布与金额同源，避免 evaluate 再算一遍
         val breakdown = TicketRules.prizeBreakdown(draft, d)
+        if (breakdown.isNotEmpty()) winningDraws++
         winning += breakdown.values.sum()
         var prizeThisDraw = 0L
         for ((tier, count) in breakdown) {
@@ -87,14 +100,15 @@ fun backtest(draft: TicketDraft, draws: List<Draw>): DraftBacktest {
         net[i] = netRun.toFloat()
     }
     return DraftBacktest(
-        draws = draws.size,
+        draws = asc.size,
         betsPerDraw = bets,
-        totalBetDraws = bets * draws.size,
+        totalBetDraws = bets * asc.size,
         redHitBets = redAcc,
         blueHitBets = blueHit,
         winningBets = winning,
+        winningDraws = winningDraws,
         tierCounts = tierAcc,
-        costYuan = bets * draws.size * TicketRules.PRICE_YUAN,
+        costYuan = bets * asc.size * TicketRules.PRICE_YUAN,
         prizeYuan = prize,
         cumulativeNet = net.toList(),
     )

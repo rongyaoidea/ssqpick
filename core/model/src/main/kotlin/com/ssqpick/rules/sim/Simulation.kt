@@ -321,7 +321,7 @@ fun simulate(
 // ---------------------------------------------------------------- 内部取样/判定
 
 private class IndexedDraw(
-    val redMask: Int,
+    val redMask: Long,
     val blue: Int,
     val firstAmountYuan: Long,
     val secondAmountYuan: Long,
@@ -333,7 +333,7 @@ private data class Eval(
 )
 
 private fun indexedDraw(draw: Draw): IndexedDraw = IndexedDraw(
-    redMask = draw.red.fold(0) { m, n -> m or (1 shl (n - 1)) },
+    redMask = draw.red.fold(0L) { m, n -> m or (1L shl (n - 1)) },
     blue = draw.blue,
     firstAmountYuan = draw.gradeOf(PrizeTier.FIRST)?.amountPerTicket?.takeIf { it > 0 } ?: SIM_FIRST_AMOUNT_YUAN,
     secondAmountYuan = draw.gradeOf(PrizeTier.SECOND)?.amountPerTicket?.takeIf { it > 0 } ?: SIM_SECOND_AMOUNT_YUAN,
@@ -349,7 +349,7 @@ private fun syntheticDraw(rnd: Random): IndexedDraw = IndexedDraw(
 private fun evaluateRandomSingle(rnd: Random, draw: IndexedDraw, tierHits: LongArray): Eval {
     val betRed = sampleMask(rnd, TicketRules.RED_TOTAL, TicketRules.RED_PICK)
     val betBlue = rnd.nextInt(1, TicketRules.BLUE_TOTAL + 1)
-    val matches = Integer.bitCount(betRed and draw.redMask)
+    val matches = java.lang.Long.bitCount(betRed and draw.redMask)
     val tier = TicketRules.tierFor(matches, betBlue == draw.blue) ?: return Eval(0L, false)
     tierHits[tier.ordinal] += 1
     return Eval(
@@ -395,13 +395,13 @@ private fun evaluateRandomCompound(
     return evaluateMasks(masks, draw, tierCounts, tierHits)
 }
 
-/** 从 1..total 中无放回抽 count 个，返回位掩码。 */
-private fun sampleMask(rnd: Random, total: Int, count: Int): Int {
-    var mask = 0
+/** 从 1..total 中无放回抽 count 个，返回位掩码（Long，支持 33 号）。 */
+private fun sampleMask(rnd: Random, total: Int, count: Int): Long {
+    var mask = 0L
     var picked = 0
     while (picked < count) {
-        val bit = 1 shl rnd.nextInt(total)
-        if (mask and bit == 0) {
+        val bit = 1L shl rnd.nextInt(total)
+        if (mask and bit == 0L) {
             mask = mask or bit
             picked++
         }

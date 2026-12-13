@@ -199,7 +199,7 @@ object TicketRules {
      * 位掩码版本：给模拟器每期调用，避免反复构造 [Draw] 与 Set。
      * 调用方负责保证掩码来自合法票面（[TicketMasks.of] / [TicketMasks.plain]）。
      */
-    fun prizeBreakdown(masks: TicketMasks, drawRedMask: Int, drawBlue: Int): Map<PrizeTier, Long> {
+    fun prizeBreakdown(masks: TicketMasks, drawRedMask: Long, drawBlue: Int): Map<PrizeTier, Long> {
         val (blueHit, blueTotal) = blueMatchCounts(masks, drawBlue)
         return prizeBreakdownOf(redMatchCounts(masks, drawRedMask), blueHit, blueTotal)
     }
@@ -227,7 +227,7 @@ object TicketRules {
     fun redMatchCounts(draft: TicketDraft, draw: Draw): Map<Int, Long> = redMatchCounts(draft.toMasks(), redMaskOf(draw.red))
 
     /** 位掩码版本：只依赖红球命中位，给模拟热循环复用。 */
-    fun redMatchCounts(masks: TicketMasks, drawRedMask: Int): Map<Int, Long> {
+    fun redMatchCounts(masks: TicketMasks, drawRedMask: Long): Map<Int, Long> {
         val out = HashMap<Int, Long>()
         forEachRedCount(masks, drawRedMask) { k, count ->
             if (count > 0) out[k] = count
@@ -241,7 +241,7 @@ object TicketRules {
      * 模拟器每期都要算一次奖级，返回 Map 会产生大量短命对象；这个入口
      * 让调用方复用一个 LongArray，口径仍与 [prizeBreakdownOf] 完全一致。
      */
-    fun accumulateTierCounts(masks: TicketMasks, drawRedMask: Int, drawBlue: Int, out: LongArray) {
+    fun accumulateTierCounts(masks: TicketMasks, drawRedMask: Long, drawBlue: Int, out: LongArray) {
         require(out.size >= PrizeTier.entries.size) { "out 至少需要 ${PrizeTier.entries.size} 个槽位" }
         val (blueHit, blueTotal) = blueMatchCounts(masks, drawBlue)
         val blueMiss = blueTotal - blueHit
@@ -256,10 +256,10 @@ object TicketRules {
     /** 遍历"命中 k 个红球的注数"，不构造 Map。 */
     private inline fun forEachRedCount(
         masks: TicketMasks,
-        drawRedMask: Int,
+        drawRedMask: Long,
         action: (k: Int, count: Long) -> Unit,
     ) {
-        val dP = Integer.bitCount(masks.redPoolMask and drawRedMask).toLong()
+        val dP = java.lang.Long.bitCount(masks.redPoolMask and drawRedMask).toLong()
         if (masks.redBoldSize == 0) {
             val n = masks.redPoolSize.toLong()
             for (k in 0..RED_PICK) {
@@ -268,7 +268,7 @@ object TicketRules {
             return
         }
 
-        val dB = Integer.bitCount(masks.redBoldMask and drawRedMask).toLong()
+        val dB = java.lang.Long.bitCount(masks.redBoldMask and drawRedMask).toLong()
         val dT = dP - dB
         val b = masks.redBoldSize.toLong()
         val picked = masks.redPickedSize.toLong()
@@ -289,14 +289,14 @@ object TicketRules {
     /** 位掩码版本：只依赖开奖蓝球。 */
     fun blueMatchCounts(masks: TicketMasks, drawBlue: Int): Pair<Long, Long> {
         val total = masks.blueCount.toLong()
-        val drawBit = 1 shl (drawBlue - 1)
+        val drawBit = 1L shl (drawBlue - 1)
         if (masks.blueBold == 0) {
-            val hit = if (masks.blueMask and drawBit != 0) 1L else 0L
+            val hit = if (masks.blueMask and drawBit != 0L) 1L else 0L
             return hit to total
         }
         val hit = when {
             masks.blueBold == drawBlue -> total
-            masks.blueMask and drawBit != 0 -> 1L
+            masks.blueMask and drawBit != 0L -> 1L
             else -> 0L
         }
         return hit to total

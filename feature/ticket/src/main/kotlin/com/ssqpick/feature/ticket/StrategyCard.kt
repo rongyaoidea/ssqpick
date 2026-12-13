@@ -39,6 +39,7 @@ import com.ssqpick.designsystem.sketch.SketchSectionTitle
 import com.ssqpick.designsystem.sketch.sketchBox
 import com.ssqpick.designsystem.theme.SsqDimens
 import com.ssqpick.rules.TicketRules
+import com.ssqpick.rules.strategy.StrategyAutoWindow
 import com.ssqpick.rules.strategy.StrategyKind
 import kotlin.math.roundToInt
 
@@ -57,8 +58,9 @@ fun StrategyCard(
     onRedCount: (Int) -> Unit,
     onBlueCount: (Int) -> Unit,
     onGenerate: () -> Unit,
+    onAuto: () -> Unit,
 ) {
-    val enabled = !strategy.busy
+    val enabled = !strategy.busy && !strategy.backtestBusy
     var expanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(strategy.pick != null) {
         if (strategy.pick != null) expanded = false
@@ -82,15 +84,25 @@ fun StrategyCard(
         if (expanded) {
             Text("策略", style = MaterialTheme.typography.labelMedium, color = SketchPalette.InkSoft)
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                StrategyKind.entries.forEach { kind ->
-                    StrategyChoice(
-                        label = kind.shortLabel,
-                        selected = kind == strategy.kind,
-                        enabled = enabled,
-                        onClick = { onKind(kind) },
-                        modifier = Modifier.weight(1f),
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                StrategyKind.entries.chunked(4).forEach { rowKinds ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        rowKinds.forEach { kind ->
+                            StrategyChoice(
+                                label = kind.shortLabel,
+                                selected = kind == strategy.kind,
+                                enabled = enabled,
+                                onClick = { onKind(kind) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(4 - rowKinds.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(5.dp))
@@ -130,10 +142,16 @@ fun StrategyCard(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                StrategyChoice(
+                    label = "自动",
+                    selected = strategy.autoLookback,
+                    enabled = enabled,
+                    onClick = onAuto,
+                )
                 LOOKBACKS.forEach { window ->
                     StrategyChoice(
                         label = window.second,
-                        selected = strategy.lookback == window.first,
+                        selected = !strategy.autoLookback && strategy.lookback == window.first,
                         enabled = enabled,
                         onClick = { onLookback(window.first) },
                     )
@@ -141,7 +159,14 @@ fun StrategyCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "研究：2019–2026 的 1089 期 walk-forward 未发现稳定最优窗口；默认 100 期只是产品选择。",
+                "自动：按近 ${StrategyAutoWindow.EVALUATION_PERIODS} 期回测奖金选窗口；" +
+                    "样本内择优，不代表未来最优。",
+                style = MaterialTheme.typography.labelSmall,
+                color = SketchPalette.InkFaint,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "研究：2019–2026 的 1089 期 walk-forward 未发现稳定最优窗口；自动/手动选窗都只是样本内选择。",
                 style = MaterialTheme.typography.labelSmall,
                 color = SketchPalette.InkFaint,
             )

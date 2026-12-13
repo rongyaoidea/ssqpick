@@ -6,6 +6,7 @@ import com.ssqpick.model.Ticket
 import com.ssqpick.model.TicketDraft
 import com.ssqpick.model.TicketKind
 import com.ssqpick.rules.TicketRules
+import com.ssqpick.rules.strategy.StrategyAutoWindow
 import com.ssqpick.store.DrawRepository
 import com.ssqpick.store.PurchaseRepository
 import com.ssqpick.store.SyncResult
@@ -27,6 +28,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -99,6 +101,17 @@ class TicketViewModelTest {
         draftStorage: FakeDraftStorage = FakeDraftStorage(),
     ) = TicketViewModel(FakeTicketRepo(), FakeDrawRepo(), purchaseRepo, draftStorage)
 
+    private fun sampleDraws(n: Int): List<Draw> = (0 until n).map { i ->
+        val start = (i * 6) % 33 + 1
+        val reds = (0 until 6).map { ((start - 1 + it) % 33) + 1 }
+        Draw(
+            code = "S$i",
+            date = LocalDate.parse("2026-01-01").plus(i, DateTimeUnit.DAY),
+            red = reds,
+            blue = (i % 16) + 1,
+        )
+    }
+
     private fun reactiveVm(repo: ReactiveDrawRepo) = TicketViewModel(FakeTicketRepo(), repo, FakePurchaseRepo(), FakeDraftStorage(), computeDispatcher = dispatcher)
 
     private class ReactiveDrawRepo : DrawRepository {
@@ -163,6 +176,85 @@ class TicketViewModelTest {
         vm.save()
         advanceUntilIdle()
         assertTrue(vm.ui.value.actionMessage?.contains("已保存") == true)
+    }
+
+    @Test
+    fun `策略自动选窗会解析到候选窗口`() = runTest {
+        val repo = ReactiveDrawRepo()
+        repo.state.value = sampleDraws(60)
+        val vm = TicketViewModel(
+            FakeTicketRepo(),
+            repo,
+            FakePurchaseRepo(),
+            FakeDraftStorage(),
+            computeDispatcher = dispatcher,
+        )
+        advanceUntilIdle()
+        vm.setStrategyAuto()
+        vm.generateStrategy()
+        advanceUntilIdle()
+
+        val pick = requireNotNull(vm.ui.value.strategy.pick) { "应生成自动选窗推荐" }
+        assertTrue(
+            "自动窗口应在候选里：${pick.lookback}",
+            pick.lookback in StrategyAutoWindow.CANDIDATES,
+        )
+        assertTrue(
+            "提示应说明自动窗口：${vm.ui.value.strategy.message}",
+            vm.ui.value.strategy.message?.contains("自动窗口") == true,
+        )
+    }
+
+    @Test
+    fun `策略回测按每期之前的历史生成推荐`() = runTest {
+        val draws = sampleDraws(40)
+        val repo = ReactiveDrawRepo()
+        repo.state.value = draws
+        val vm = TicketViewModel(
+            FakeTicketRepo(),
+            repo,
+            FakePurchaseRepo(),
+            FakeDraftStorage(),
+            computeDispatcher = dispatcher,
+        )
+        advanceUntilIdle()
+        vm.setStrategyLookback(10)
+        vm.setStrategyRedCount(7)
+        vm.setStrategyBlueCount(2)
+        vm.runStrategyBacktest()
+        advanceUntilIdle()
+
+        val bt = requireNotNull(vm.ui.value.strategy.backtest) { "应生成逐期回测" }
+        assertEquals(30, bt.periods)
+        assertEquals(14L, bt.betsPerPeriod)
+        assertEquals(30L * 14L * TicketRules.PRICE_YUAN, bt.costYuan)
+        assertEquals(draws[10].code, bt.firstCode)
+        assertEquals(draws.last().code, bt.lastCode)
+        assertNull(vm.ui.value.strategy.backtestMessage)
+
+        // 改回看窗口后旧结果必须失效，避免拿旧参数的绩效配新参数。
+        vm.setStrategyLookback(20)
+        assertNull(vm.ui.value.strategy.backtest)
+    }
+
+    @Test
+    fun `策略回测历史不足给提示`() = runTest {
+        val repo = ReactiveDrawRepo()
+        repo.state.value = sampleDraws(5)
+        val vm = TicketViewModel(
+            FakeTicketRepo(),
+            repo,
+            FakePurchaseRepo(),
+            FakeDraftStorage(),
+            computeDispatcher = dispatcher,
+        )
+        advanceUntilIdle()
+        vm.setStrategyLookback(100)
+        vm.runStrategyBacktest()
+        advanceUntilIdle()
+
+        assertNull(vm.ui.value.strategy.backtest)
+        assertTrue(vm.ui.value.strategy.backtestMessage?.contains("历史不足") == true)
     }
 
     @Test

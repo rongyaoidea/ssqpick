@@ -132,6 +132,13 @@ fun TicketScreen(
                         onRedCount = viewModel::setStrategyRedCount,
                         onBlueCount = viewModel::setStrategyBlueCount,
                         onGenerate = viewModel::generateStrategy,
+                        onAuto = viewModel::setStrategyAuto,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    StrategyBacktestCard(
+                        strategy = ui.strategy,
+                        drawCount = ui.drawCount,
+                        onBacktest = viewModel::runStrategyBacktest,
                     )
                     Spacer(Modifier.height(14.dp))
                     CoverageEntryCard(onOpen = { coverageOpen = true })
@@ -524,7 +531,12 @@ private fun FingerprintStrip(fp: DraftFingerprint?) {
     }
 }
 
-/** 历史回测：当前草稿在选定窗口上的表现。默认只给一行摘要，展开才看细节。 */
+/**
+ * 守号回测：当前草稿这一组固定号码在选定窗口上的表现。
+ *
+ * 注意：它不随每期重新推荐，回答的是“这组号期期都买会怎样”；策略的
+ * 逐期回测见 [StrategyBacktestCard]。默认只给一行摘要，展开才看细节。
+ */
 @Composable
 private fun BacktestCard(
     bt: DraftBacktest?,
@@ -539,7 +551,7 @@ private fun BacktestCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SketchSectionTitle("历史回测", modifier = Modifier.weight(1f))
+            SketchSectionTitle("守号回测", modifier = Modifier.weight(1f))
             SketchMiniButton(
                 label = if (expanded) "收起" else "展开",
                 seed = "bt-toggle",
@@ -565,14 +577,14 @@ private fun BacktestCard(
         Spacer(Modifier.height(10.dp))
         if (bt == null || bt.totalBetDraws == 0L) {
             Text(
-                "选出合法号码后，这里显示它在历史上的表现。",
+                "选出合法号码后，这里显示这组号期期都买的历史表现。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = SketchPalette.InkSoft,
             )
             return@SketchCard
         }
         Text(
-            "${bt.draws} 期 · 中奖 ${bt.winningBets} 注 · 回报率 %.1f%%".format(bt.roi * 100),
+            "${bt.draws} 期 · 中奖 ${bt.winningDraws} 期 / ${bt.winningBets} 注 · 回报率 %.1f%%".format(bt.roi * 100),
             style = MaterialTheme.typography.bodyMedium,
             color = SketchPalette.Ink,
         )
@@ -645,7 +657,8 @@ private fun BacktestCard(
         SketchMetaRow(label = "回报率", value = "%.1f%%".format(bt.roi * 100))
         Spacer(Modifier.height(6.dp))
         Text(
-            "期望回报为负是数学，不是运气不好。全部历史 ≈ 从首期守号至今。",
+            "固定号码回测：假设期期都买这一组号；策略逐期回测见上方「策略回测」。" +
+                "期望回报为负是数学，不是运气不好。",
             style = MaterialTheme.typography.bodySmall,
             color = SketchPalette.InkSoft,
         )
@@ -653,7 +666,7 @@ private fun BacktestCard(
 }
 
 /** 折线抽稀：超过上限时等步长取样（保头保尾），几千个点画出来也是一条抖线。 */
-private fun downsampleFloats(values: List<Float>, maxPoints: Int): List<Float> {
+internal fun downsampleFloats(values: List<Float>, maxPoints: Int): List<Float> {
     if (values.size <= maxPoints) return values
     val stride = values.size / maxPoints + 1
     return values.filterIndexed { i, _ -> i % stride == 0 || i == values.lastIndex }

@@ -43,6 +43,7 @@ feature:data
 
 - `simulate` 是纯函数，使用 `kotlin.random.Random(seed)`，可复现；不依赖 Android。
 - 单式走位运算；复式/胆拖用 `accumulateTierCounts` 复用一个 `LongArray`，不逐期建 Map。
+  红球掩码用 `Long` 存 33 位（33 号对应第 32 位），避免 `Int` 左移 32 回绕到 1 号位。
 - 结果只保留分位、fan chart 采样点和奖级统计，不保存全部路径；当前结果在进程内保留，
   重开 App 后需按同一 seed 重跑（seed 会显示在结果卡上）。
 
