@@ -1,4 +1,4 @@
-package com.ssqpick.feature.ticket
+﻿package com.ssqpick.feature.ticket
 
 import com.ssqpick.model.Draw
 import com.ssqpick.model.Purchase
@@ -6,10 +6,10 @@ import com.ssqpick.model.Ticket
 import com.ssqpick.model.TicketDraft
 import com.ssqpick.rules.PurchaseOutcome
 import com.ssqpick.rules.outcomeOf
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.time.Instant
 
 class CalendarMarksTest {
 

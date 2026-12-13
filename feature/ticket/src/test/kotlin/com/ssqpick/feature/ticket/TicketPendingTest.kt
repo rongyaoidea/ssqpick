@@ -1,4 +1,4 @@
-package com.ssqpick.feature.ticket
+﻿package com.ssqpick.feature.ticket
 
 import com.ssqpick.model.Draw
 import com.ssqpick.model.Purchase
@@ -19,13 +19,13 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Instant
 
 /**
  * 待开奖列表的口径：**绑定的那期还没开**才算待开奖。

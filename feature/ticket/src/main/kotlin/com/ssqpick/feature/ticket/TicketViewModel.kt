@@ -1,4 +1,4 @@
-package com.ssqpick.feature.ticket
+﻿package com.ssqpick.feature.ticket
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,6 +33,7 @@ import com.ssqpick.rules.ledgerOf
 import com.ssqpick.rules.monthlyLedger
 import com.ssqpick.rules.numberCoverage
 import com.ssqpick.rules.outcomeOf
+import com.ssqpick.rules.strategy.AutoWindowChoice
 import com.ssqpick.rules.strategy.StrategyAutoWindow
 import com.ssqpick.rules.strategy.StrategyBacktest
 import com.ssqpick.rules.strategy.StrategyConfig
@@ -46,8 +47,10 @@ import com.ssqpick.store.DrawRepository
 import com.ssqpick.store.PurchaseRepository
 import com.ssqpick.store.SyncResult
 import com.ssqpick.store.TicketRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,12 +63,12 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
-import com.ssqpick.rules.backtest as runBacktest
+import kotlin.time.Instant
+import com.ssqpick.rules.backtestAscending as runBacktestAscending
 
 /** 复盘页的时间范围。 */
 enum class ReviewRange(val label: String) {
@@ -170,6 +173,58 @@ class TicketViewModel(
     private val _ui = MutableStateFlow(TicketUiState())
     val ui: StateFlow<TicketUiState> = _ui.asStateFlow()
 
+    private data class AutoWindowKey(
+        val kind: StrategyKind,
+        val redCount: Int,
+        val blueCount: Int,
+        val lookback: Int?,
+        val drawCount: Int,
+        val newestCode: String?,
+    )
+
+    private data class AutoWindowCache(val key: AutoWindowKey, val choice: AutoWindowChoice)
+
+    private var autoWindowCache: AutoWindowCache? = null
+    private var strategyJob: Job? = null
+
+    /** 生成推荐与策略回测共用同一个自动选窗结果，避免重复跑 7 个候选。 */
+    @Synchronized
+    private fun resolveAutoWindow(
+        config: StrategyConfig,
+        history: List<Draw>,
+    ): Pair<StrategyConfig, AutoWindowChoice?> {
+        if (!config.autoLookback) return config to null
+        val key = AutoWindowKey(
+            kind = config.kind,
+            redCount = config.redCount,
+            blueCount = config.blueCount,
+            lookback = config.lookback,
+            drawCount = history.size,
+            newestCode = history.lastOrNull()?.code,
+        )
+        val cached = autoWindowCache
+        if (cached != null && cached.key == key) {
+            return config.copy(lookback = cached.choice.lookback, autoLookback = false) to cached.choice
+        }
+        val choice = StrategyAutoWindow.choose(config, history)
+        autoWindowCache = AutoWindowCache(key, choice)
+        return config.copy(lookback = choice.lookback, autoLookback = false) to choice
+    }
+
+    /** 取消正在进行的自动选窗 / 生成 / 策略回测。 */
+    fun cancelStrategyWork() {
+        strategyJob?.cancel()
+        strategyJob = null
+        val s = _ui.value.strategy
+        _ui.value = _ui.value.copy(
+            strategy = s.copy(
+                busy = false,
+                backtestBusy = false,
+                backtestMessage = if (s.backtestBusy) "已取消回测" else s.backtestMessage,
+            ),
+        )
+    }
+
     /**
      * 开奖库的共享订阅：下面多条派生流共用一份——
      * SQLDelight 的 asFlow 是冷流，每 combine 一次就多一次独立查询，
@@ -177,6 +232,12 @@ class TicketViewModel(
      */
     private val draws: SharedFlow<List<Draw>> = drawRepository.observeAll()
         // replay=1：晚加入的派生流能立刻拿到最近一次库快照
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    /** 回测用的升序副本：开奖库只变更时排序一次，草稿变化不再全库排序。 */
+    private val ascDraws: SharedFlow<List<Draw>> = draws
+        .map { list -> list.sortedWith(compareBy({ it.date }, { it.code })) }
+        .flowOn(computeDispatcher)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     val tickets: StateFlow<List<Ticket>> = ticketRepository.observeAll()
@@ -203,7 +264,7 @@ class TicketViewModel(
             ps.filter { p ->
                 val d = Instant.fromEpochMilliseconds(p.purchasedAtEpochMs)
                     .toLocalDateTime(TimeZone.currentSystemDefault()).date
-                d.year == today.year && d.monthNumber == today.monthNumber
+                d.year == today.year && d.month == today.month
             }.sumOf { it.costYuan }
         }
         .flowOn(computeDispatcher)
@@ -233,10 +294,10 @@ class TicketViewModel(
      * 全库扫描是毫秒级，但仍扔到 Default 线程，别占主线程。
      */
     val backtest: StateFlow<DraftBacktest?> =
-        combine(_ui, draws) { u, draws ->
-            // 仓库按 date DESC 返回：take(n) 取最近 n 期，backtest 内部再按升序累计。
-            val window = u.backtestRange.draws?.let { n -> draws.take(n) } ?: draws
-            if (u.draft.isValid) runBacktest(u.draft, window) else null
+        combine(_ui, ascDraws) { u, asc ->
+            // asc 已按日期升序；近 N 期取末尾 N 期。
+            val window = u.backtestRange.draws?.let { n -> asc.takeLast(n) } ?: asc
+            if (u.draft.isValid) runBacktestAscending(u.draft, window) else null
         }
             .flowOn(computeDispatcher)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -692,15 +753,10 @@ class TicketViewModel(
             autoLookback = cfg.autoLookback,
         )
         _ui.value = state.copy(strategy = cfg.copy(busy = true, message = null))
-        viewModelScope.launch {
+        strategyJob = viewModelScope.launch {
             try {
                 val (resolved, autoChoice) = withContext(computeDispatcher) {
-                    if (config.autoLookback) {
-                        val choice = StrategyAutoWindow.choose(config, history)
-                        config.copy(lookback = choice.lookback, autoLookback = false) to choice
-                    } else {
-                        config to null
-                    }
+                    resolveAutoWindow(config, history)
                 }
                 val pick = withContext(computeDispatcher) {
                     StrategyPicker.recommend(resolved, history)
@@ -711,10 +767,14 @@ class TicketViewModel(
                 )
                 val latest = _ui.value
                 val autoSuffix = autoChoice?.let {
-                    if (it.periods > 0) {
-                        "；自动窗口 ${it.label}（近 ${it.periods} 期回测奖金最高）"
-                    } else {
-                        "；历史不足，自动选窗沿用 ${it.label}"
+                    when {
+                        it.periods <= 0 -> "；自动窗口 ${it.label}（历史不足，沿用手动窗口）"
+
+                        it.holdoutPeriods > 0 ->
+                            "；自动窗口 ${it.label}（训练 ${it.periods} 期奖金最高；" +
+                                "留出 ${it.holdoutPeriods} 期 ROI %.1f%%）".format(it.holdoutRoi * 100)
+
+                        else -> "；自动窗口 ${it.label}（近 ${it.periods} 期回测奖金最高）"
                     }
                 }.orEmpty()
                 _ui.value = latest.copy(
@@ -729,6 +789,8 @@ class TicketViewModel(
                     ),
                 )
                 draftStorage.save(draft)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _ui.value = _ui.value.copy(
                     strategy = _ui.value.strategy.copy(
@@ -736,6 +798,8 @@ class TicketViewModel(
                         message = e.message ?: "生成失败，请重试",
                     ),
                 )
+            } finally {
+                strategyJob = null
             }
         }
     }
@@ -784,15 +848,10 @@ class TicketViewModel(
         _ui.value = state.copy(
             strategy = cfg.copy(backtest = null, backtestBusy = true, backtestMessage = null),
         )
-        viewModelScope.launch {
+        strategyJob = viewModelScope.launch {
             try {
                 val (resolved, autoChoice) = withContext(computeDispatcher) {
-                    if (config.autoLookback) {
-                        val choice = StrategyAutoWindow.choose(config, history)
-                        config.copy(lookback = choice.lookback, autoLookback = false) to choice
-                    } else {
-                        config to null
-                    }
+                    resolveAutoWindow(config, history)
                 }
                 val result = withContext(computeDispatcher) {
                     strategyBacktest(resolved, history)
@@ -812,6 +871,15 @@ class TicketViewModel(
 
                             result.periods == 0 -> "历史期数不足，无法回测。"
 
+                            autoChoice != null && autoChoice.holdoutPeriods > 0 ->
+                                "自动选窗：${autoChoice.label}（训练 ${autoChoice.periods} 期奖金最高；" +
+                                    "留出 ${autoChoice.holdoutPeriods} 期 ROI %.1f%%，95%% 区间 %.1f%%~%.1f%%）"
+                                        .format(
+                                            autoChoice.holdoutRoi * 100,
+                                            autoChoice.holdoutRoiCi.first * 100,
+                                            autoChoice.holdoutRoiCi.second * 100,
+                                        )
+
                             autoChoice != null ->
                                 "自动选窗：${autoChoice.label}（近 ${autoChoice.periods} 期回测奖金最高）。"
 
@@ -819,6 +887,8 @@ class TicketViewModel(
                         },
                     ),
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val latest = _ui.value
                 _ui.value = latest.copy(
@@ -828,6 +898,8 @@ class TicketViewModel(
                         backtestMessage = "回测失败：${e.message ?: e.javaClass.simpleName}",
                     ),
                 )
+            } finally {
+                strategyJob = null
             }
         }
     }

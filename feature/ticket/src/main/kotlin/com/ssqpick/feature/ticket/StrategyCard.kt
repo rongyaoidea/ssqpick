@@ -39,7 +39,6 @@ import com.ssqpick.designsystem.sketch.SketchSectionTitle
 import com.ssqpick.designsystem.sketch.sketchBox
 import com.ssqpick.designsystem.theme.SsqDimens
 import com.ssqpick.rules.TicketRules
-import com.ssqpick.rules.strategy.StrategyAutoWindow
 import com.ssqpick.rules.strategy.StrategyKind
 import kotlin.math.roundToInt
 
@@ -54,11 +53,10 @@ fun StrategyCard(
     strategy: StrategyUiState,
     drawCount: Long,
     onKind: (StrategyKind) -> Unit,
-    onLookback: (Int?) -> Unit,
     onRedCount: (Int) -> Unit,
     onBlueCount: (Int) -> Unit,
     onGenerate: () -> Unit,
-    onAuto: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val enabled = !strategy.busy && !strategy.backtestBusy
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -135,35 +133,6 @@ fun StrategyCard(
                 color = SketchPalette.InkSoft,
             )
 
-            Spacer(Modifier.height(10.dp))
-            Text("回看窗口", style = MaterialTheme.typography.labelMedium, color = SketchPalette.InkSoft)
-            Spacer(Modifier.height(4.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                StrategyChoice(
-                    label = "自动",
-                    selected = strategy.autoLookback,
-                    enabled = enabled,
-                    onClick = onAuto,
-                )
-                LOOKBACKS.forEach { window ->
-                    StrategyChoice(
-                        label = window.second,
-                        selected = !strategy.autoLookback && strategy.lookback == window.first,
-                        enabled = enabled,
-                        onClick = { onLookback(window.first) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "自动：按近 ${StrategyAutoWindow.EVALUATION_PERIODS} 期回测奖金选窗口；" +
-                    "样本内择优，不代表未来最优。",
-                style = MaterialTheme.typography.labelSmall,
-                color = SketchPalette.InkFaint,
-            )
             Spacer(Modifier.height(4.dp))
             Text(
                 "研究：2019–2026 的 1089 期 walk-forward 未发现稳定最优窗口；自动/手动选窗都只是样本内选择。",
@@ -219,12 +188,12 @@ fun StrategyCard(
         Spacer(Modifier.height(10.dp))
         SketchButton(
             label = when {
-                strategy.busy -> "计算中…"
+                strategy.busy -> "取消计算"
                 strategy.pick != null -> "重新生成并填入"
                 else -> "生成推荐并填入"
             },
-            onClick = onGenerate,
-            enabled = enabled && drawCount > 0,
+            onClick = if (strategy.busy) onCancel else onGenerate,
+            enabled = strategy.busy || (enabled && drawCount > 0),
             seed = "strategy-generate",
             tilt = -0.3f,
         )
@@ -271,7 +240,7 @@ fun StrategyCard(
     }
 }
 
-private val LOOKBACKS: List<Pair<Int?, String>> = listOf(
+internal val LOOKBACKS: List<Pair<Int?, String>> = listOf(
     null to "全部",
     30 to "30",
     50 to "50",
@@ -282,7 +251,7 @@ private val LOOKBACKS: List<Pair<Int?, String>> = listOf(
 )
 
 @Composable
-private fun StrategyChoice(
+internal fun StrategyChoice(
     label: String,
     selected: Boolean,
     enabled: Boolean,

@@ -1,4 +1,4 @@
-package com.ssqpick.feature.data
+﻿package com.ssqpick.feature.data
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -36,9 +36,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /** 历史跟随的目标：红球或蓝球里的某个号。 */
 data class FollowTarget(val number: Int = 1, val isBlue: Boolean = false)

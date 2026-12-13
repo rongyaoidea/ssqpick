@@ -1,4 +1,4 @@
-package com.ssqpick.feature.ticket
+﻿package com.ssqpick.feature.ticket
 
 import android.Manifest
 import android.content.ClipData
@@ -86,13 +86,13 @@ import com.ssqpick.rules.theoreticalBlueHitRate
 import com.ssqpick.rules.theoreticalRedDistribution
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /**
  * 复盘页：只读自己的记录。
@@ -592,11 +592,11 @@ private fun CalendarCard(
     var openDay by remember { mutableStateOf<LocalDate?>(null) }
     val zone = TimeZone.currentSystemDefault()
     val today = Instant.fromEpochMilliseconds(System.currentTimeMillis()).toLocalDateTime(zone).date
-    val base = today.year * 12 + (today.monthNumber - 1) + monthOffset
+    val base = today.year * 12 + today.month.ordinal + monthOffset
     val year = base / 12
     val month = base % 12 + 1
     val first = LocalDate(year, month, 1)
-    val daysInMonth = first.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).dayOfMonth
+    val daysInMonth = first.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
     val leading = first.dayOfWeek.isoDayNumber - 1 // 周一为一周之始
     val cellCount = leading + daysInMonth
     val rowCount = (cellCount + 6) / 7
@@ -660,7 +660,7 @@ private fun CalendarCard(
         val list = dayEntries[date].orEmpty()
         SketchSheet(onDismiss = { openDay = null }) { dismiss ->
             Text(
-                "%d月%d日 · %d 笔".format(date.monthNumber, date.dayOfMonth, list.size),
+                "%d月%d日 · %d 笔".format(date.month.ordinal + 1, date.day, list.size),
                 style = MaterialTheme.typography.titleMedium,
                 color = SketchPalette.Ink,
             )

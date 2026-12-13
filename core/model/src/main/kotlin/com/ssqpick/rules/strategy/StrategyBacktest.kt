@@ -49,8 +49,8 @@ data class StrategyBacktest(
     val tierPeriods: Map<PrizeTier, Long>,
     val costYuan: Long,
     val prizeYuan: Long,
-    /** 逐期累计净收益，按时间升序。 */
-    val cumulativeNet: List<Float> = emptyList(),
+    /** 逐期累计净收益（元），按时间升序；画图时再转 Float。 */
+    val cumulativeNet: List<Double> = emptyList(),
 ) {
     val avgRedHitsPerBet: Double
         get() = if (totalBets > 0) redHits.toDouble() / totalBets else 0.0
@@ -158,7 +158,7 @@ fun strategyBacktest(
     val coverage = HashMap<Int, Long>()
     val tierBets = HashMap<PrizeTier, Long>()
     val tierPeriods = HashMap<PrizeTier, Long>()
-    val cumulativeNet = FloatArray(periods)
+    val cumulativeNet = DoubleArray(periods)
     var redHits = 0L
     var blueHits = 0L
     var blueHitPeriods = 0L
@@ -174,28 +174,34 @@ fun strategyBacktest(
         val draft = TicketDraft(redPicked = pick.reds.toSet(), bluePicked = pick.blues.toSet())
         val masks = draft.toMasks()
         val drawRedMask = redMaskOf(draw.red)
-        val redCounts = TicketRules.redMatchCounts(masks, drawRedMask)
-        val (blueHit, blueTotal) = TicketRules.blueMatchCounts(masks, draw.blue)
-        val breakdown = TicketRules.prizeBreakdownOf(redCounts, blueHit, blueTotal)
+        val redHitsThisDraw = TicketRules.redHitTotal(masks, drawRedMask)
+        val blueHit = TicketRules.blueMatchCounts(masks, draw.blue).first
+        val tierHits = LongArray(PrizeTier.entries.size)
+        TicketRules.accumulateTierCounts(masks, drawRedMask, draw.blue, tierHits)
 
         val covered = java.lang.Long.bitCount(masks.redPoolMask and drawRedMask)
         coverage[covered] = (coverage[covered] ?: 0L) + 1
-        redHits += redCounts.entries.sumOf { it.key.toLong() * it.value }
+        redHits += redHitsThisDraw
         blueHits += blueHit
         if (blueHit > 0) blueHitPeriods++
-        if (breakdown.isNotEmpty()) winningPeriods++
 
         var prizeThisDraw = 0L
-        for ((tier, count) in breakdown) {
-            tierBets[tier] = (tierBets[tier] ?: 0L) + count
-            tierPeriods[tier] = (tierPeriods[tier] ?: 0L) + 1
-            winningBets += count
-            prizeThisDraw += TicketRules.amountFor(tier, draw) * count
+        var wonThisDraw = false
+        PrizeTier.entries.forEachIndexed { index, tier ->
+            val count = tierHits[index]
+            if (count > 0L) {
+                wonThisDraw = true
+                tierBets[tier] = (tierBets[tier] ?: 0L) + count
+                tierPeriods[tier] = (tierPeriods[tier] ?: 0L) + 1
+                winningBets += count
+                prizeThisDraw += TicketRules.amountFor(tier, draw) * count
+            }
         }
+        if (wonThisDraw) winningPeriods++
         costYuan += pricePerPeriod
         prizeYuan += prizeThisDraw
         netRun += prizeThisDraw - pricePerPeriod
-        cumulativeNet[t - start] = netRun.toFloat()
+        cumulativeNet[t - start] = netRun.toDouble()
     }
 
     return StrategyBacktest(
@@ -225,9 +231,15 @@ fun strategyBacktest(
 /** 自动选窗结果：某个回看窗口在最近 [periods] 期 walk-forward 里的表现。 */
 data class AutoWindowChoice(
     val lookback: Int?,
+    /** 选窗用的训练期数。 */
     val periods: Int,
     val prizeYuan: Long,
     val costYuan: Long,
+    /** 训练期之后独立的留出期表现。 */
+    val holdoutPeriods: Int = 0,
+    val holdoutPrizeYuan: Long = 0,
+    val holdoutCostYuan: Long = 0,
+    val holdoutNet: List<Double> = emptyList(),
 ) {
     val roi: Double
         get() = if (costYuan > 0) prizeYuan.toDouble() / costYuan else 0.0
@@ -235,6 +247,22 @@ data class AutoWindowChoice(
     /** 每期平均奖金；不同候选评估期数不一致时用它比较，避免总奖金被期数放大。 */
     val avgPrizeYuan: Double
         get() = if (periods > 0) prizeYuan.toDouble() / periods else 0.0
+
+    val holdoutRoi: Double
+        get() = if (holdoutCostYuan > 0) holdoutPrizeYuan.toDouble() / holdoutCostYuan else 0.0
+
+    /** 留出期 ROI 的 95% 正态近似区间；样本少时很宽，这正是要展示的。 */
+    val holdoutRoiCi: Pair<Double, Double>
+        get() {
+            if (holdoutNet.size < 2 || holdoutCostYuan <= 0) return 0.0 to 0.0
+            val mean = holdoutNet.average()
+            val sd = kotlin.math.sqrt(holdoutNet.sumOf { (it - mean) * (it - mean) } / (holdoutNet.size - 1))
+            val margin = 1.96 * sd / kotlin.math.sqrt(holdoutNet.size.toDouble())
+            val costPerPeriod = holdoutCostYuan.toDouble() / holdoutNet.size
+            if (costPerPeriod <= 0.0) return 0.0 to 0.0
+            return (1.0 + (mean - margin) / costPerPeriod) to
+                (1.0 + (mean + margin) / costPerPeriod)
+        }
 
     val label: String
         get() = lookback?.let { "$it 期" } ?: "全部"
@@ -247,6 +275,8 @@ data class AutoWindowChoice(
  */
 object StrategyAutoWindow {
     const val EVALUATION_PERIODS = 200
+    const val TRAIN_RATIO = 0.8
+    const val MIN_HOLDOUT_PERIODS = 10
 
     val CANDIDATES: List<Int?> = listOf(30, 50, 100, 200, 500, 1000, null)
 
@@ -255,11 +285,27 @@ object StrategyAutoWindow {
         draws: List<Draw>,
         evaluationPeriods: Int = EVALUATION_PERIODS,
     ): AutoWindowChoice {
+        val desiredHoldout = (evaluationPeriods * (1.0 - TRAIN_RATIO))
+            .toInt().coerceAtLeast(MIN_HOLDOUT_PERIODS)
+        val holdoutPeriods = minOf(desiredHoldout, (draws.size - 31).coerceAtLeast(0))
+        val trainPeriods = (evaluationPeriods - holdoutPeriods).coerceAtLeast(1)
+        val cut = draws.size - holdoutPeriods
+        if (holdoutPeriods < MIN_HOLDOUT_PERIODS || cut <= 30) {
+            // 历史太短，无法留出评估：退化为按全部数据选窗，并明确标记为无留出。
+            val bt = strategyBacktest(config.copy(autoLookback = false), draws, trainPeriods)
+            return AutoWindowChoice(
+                lookback = config.lookback,
+                periods = bt.periods,
+                prizeYuan = bt.prizeYuan,
+                costYuan = bt.costYuan,
+            )
+        }
+        val trainingDraws = draws.take(cut)
         val options = CANDIDATES.mapNotNull { lookback ->
             val bt = strategyBacktest(
                 config = config.copy(lookback = lookback, autoLookback = false),
-                draws = draws,
-                evaluationPeriods = evaluationPeriods,
+                draws = trainingDraws,
+                evaluationPeriods = trainPeriods,
             )
             if (bt.periods > 0) {
                 AutoWindowChoice(
@@ -272,11 +318,21 @@ object StrategyAutoWindow {
                 null
             }
         }
-        if (options.isEmpty()) return AutoWindowChoice(config.lookback, 0, 0, 0)
-        return options.sortedWith(
+        val best = options.sortedWith(
             compareByDescending<AutoWindowChoice> { it.avgPrizeYuan }
                 .thenByDescending { it.prizeYuan }
                 .thenBy { it.lookback ?: Int.MAX_VALUE },
-        ).first()
+        ).firstOrNull() ?: return AutoWindowChoice(config.lookback, 0, 0, 0)
+
+        val resolved = config.copy(lookback = best.lookback, autoLookback = false)
+        val holdout = strategyBacktest(resolved, draws, holdoutPeriods)
+        val net = holdout.cumulativeNet
+        val perPeriodNet = net.mapIndexed { i, value -> value - if (i == 0) 0.0 else net[i - 1] }
+        return best.copy(
+            holdoutPeriods = holdout.periods,
+            holdoutPrizeYuan = holdout.prizeYuan,
+            holdoutCostYuan = holdout.costYuan,
+            holdoutNet = perPeriodNet,
+        )
     }
 }

@@ -128,17 +128,21 @@ class StrategyBacktestTest {
         val config = StrategyConfig(kind = StrategyKind.BAYES, lookback = 100)
         val choice = StrategyAutoWindow.choose(config, draws, evaluationPeriods = 20)
 
+        val holdoutPeriods = maxOf(StrategyAutoWindow.MIN_HOLDOUT_PERIODS, (20 * 0.2).toInt())
+        val trainPeriods = 20 - holdoutPeriods
         val candidates = StrategyAutoWindow.CANDIDATES.mapNotNull { lookback ->
             val bt = strategyBacktest(
                 config.copy(lookback = lookback, autoLookback = false),
-                draws,
-                evaluationPeriods = 20,
+                draws.take(draws.size - holdoutPeriods),
+                evaluationPeriods = trainPeriods,
             )
             if (bt.periods > 0) bt else null
         }
         assertTrue(choice.periods > 0)
         assertTrue("自动窗口不在候选里：${choice.lookback}", choice.lookback in StrategyAutoWindow.CANDIDATES)
         assertEquals(candidates.maxOf { it.prizeYuan.toDouble() / it.periods }, choice.avgPrizeYuan, 1e-9)
+        assertEquals(holdoutPeriods, choice.holdoutPeriods)
+        assertEquals(holdoutPeriods, choice.holdoutNet.size)
     }
 
     @Test

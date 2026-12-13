@@ -1,4 +1,4 @@
-package com.ssqpick.rules
+﻿package com.ssqpick.rules
 
 import com.ssqpick.model.Draw
 import kotlin.math.sqrt
@@ -126,13 +126,13 @@ fun samePeriodOf(draws: List<Draw>, target: Draw, maxYears: Int = 5): List<Perio
 
 /** 往年的今天：月日相同、年份不同的历史开奖（按日期倒序，最多 [maxYears] 条）。 */
 fun onThisDayOf(draws: List<Draw>, target: Draw, maxYears: Int = 3): List<PeriodMatch> {
-    val month = target.date.monthNumber
-    val day = target.date.dayOfMonth
+    val month = target.date.month
+    val day = target.date.day
     return draws.asSequence()
         .filter {
             it.date.year != target.date.year &&
-                it.date.monthNumber == month &&
-                it.date.dayOfMonth == day
+                it.date.month == month &&
+                it.date.day == day
         }
         .sortedByDescending { it.date }
         .take(maxYears)

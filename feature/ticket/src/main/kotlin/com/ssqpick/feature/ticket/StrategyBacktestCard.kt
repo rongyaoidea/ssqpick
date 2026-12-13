@@ -2,6 +2,7 @@ package com.ssqpick.feature.ticket
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +42,9 @@ fun StrategyBacktestCard(
     strategy: StrategyUiState,
     drawCount: Long,
     onBacktest: () -> Unit,
+    onCancel: () -> Unit,
+    onLookback: (Int?) -> Unit,
+    onAuto: () -> Unit,
 ) {
     val bt = strategy.backtest
     val busy = strategy.backtestBusy
@@ -65,23 +69,45 @@ fun StrategyBacktestCard(
             style = MaterialTheme.typography.bodySmall,
             color = SketchPalette.InkSoft,
         )
-        if (strategy.autoLookback) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "自动窗口：按近 ${StrategyAutoWindow.EVALUATION_PERIODS} 期回测奖金择优；样本内结果，不代表未来。",
-                style = MaterialTheme.typography.labelSmall,
-                color = SketchPalette.InkFaint,
+        Spacer(Modifier.height(10.dp))
+        Text("回看窗口", style = MaterialTheme.typography.labelMedium, color = SketchPalette.InkSoft)
+        Spacer(Modifier.height(4.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            StrategyChoice(
+                label = "自动",
+                selected = strategy.autoLookback,
+                enabled = enabled,
+                onClick = onAuto,
             )
+            LOOKBACKS.forEach { window ->
+                StrategyChoice(
+                    label = window.second,
+                    selected = !strategy.autoLookback && strategy.lookback == window.first,
+                    enabled = enabled,
+                    onClick = { onLookback(window.first) },
+                )
+            }
         }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "自动：前 ${(StrategyAutoWindow.EVALUATION_PERIODS * StrategyAutoWindow.TRAIN_RATIO).toInt()} 期选窗，" +
+                "后 ${StrategyAutoWindow.EVALUATION_PERIODS - (StrategyAutoWindow.EVALUATION_PERIODS * StrategyAutoWindow.TRAIN_RATIO).toInt()} 期留出评估；" +
+                "样本内择优，不代表未来最优。",
+            style = MaterialTheme.typography.labelSmall,
+            color = SketchPalette.InkFaint,
+        )
         Spacer(Modifier.height(10.dp))
         SketchButton(
             label = when {
-                busy -> "回测中…"
+                busy -> "取消回测"
                 bt != null -> "重新回测"
                 else -> "开始回测"
             },
-            onClick = onBacktest,
-            enabled = enabled && drawCount > 0,
+            onClick = if (busy) onCancel else onBacktest,
+            enabled = busy || (enabled && drawCount > 0),
             seed = "strategy-backtest-run",
             tilt = 0.3f,
         )
@@ -203,7 +229,7 @@ private fun StrategyBacktestDetails(bt: StrategyBacktest) {
             style = MaterialTheme.typography.labelSmall,
             color = SketchPalette.InkSoft,
         )
-        val line = remember(bt.cumulativeNet) { downsampleFloats(bt.cumulativeNet, 240) }
+        val line = remember(bt.cumulativeNet) { downsampleFloats(bt.cumulativeNet.map { it.toFloat() }, 240) }
         SketchLineChart(
             values = line,
             baseline = 0f,

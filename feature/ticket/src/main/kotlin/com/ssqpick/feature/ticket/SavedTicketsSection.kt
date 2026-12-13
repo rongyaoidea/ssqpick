@@ -1,4 +1,4 @@
-package com.ssqpick.feature.ticket
+﻿package com.ssqpick.feature.ticket
 
 import android.Manifest
 import android.content.ClipData
@@ -83,13 +83,13 @@ import com.ssqpick.rules.theoreticalBlueHitRate
 import com.ssqpick.rules.theoreticalRedDistribution
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 /**
  * 已保存的号码：对奖页里的列表。
  *

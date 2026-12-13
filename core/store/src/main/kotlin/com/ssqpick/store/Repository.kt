@@ -8,6 +8,7 @@ import com.ssqpick.model.PrizeTier
 import com.ssqpick.model.Purchase
 import com.ssqpick.model.Ticket
 import com.ssqpick.model.TicketDraft
+import com.ssqpick.rules.isValidDraw
 import com.ssqpick.store.db.DrawQueries
 import com.ssqpick.store.db.PurchaseQueries
 import com.ssqpick.store.db.TicketQueries
@@ -134,12 +135,14 @@ class DrawRepositoryImpl(
         val before = drawQueries.selectDrawCount().executeAsOne()
 
         val backfill = localNewest == null || before < BACKFILL_MIN_DRAWS
-        val remote = if (backfill) {
+        val raw = if (backfill) {
             api.fetchFullHistory()
         } else {
             api.fetchRecent(issueCount = RECENT_WINDOW).sortedByDescending { it.date }
         }
-        if (remote.isEmpty()) return SyncResult.Failure("接口未返回开奖数据")
+        val remote = raw.filter(::isValidDraw)
+        if (raw.isEmpty()) return SyncResult.Failure("接口未返回开奖数据")
+        if (remote.isEmpty()) return SyncResult.Failure("接口数据号码异常，已拒绝写入")
 
         // 回填时全量交给 insertOrIgnore 去重；增量时必须先按日期筛，
         // 否则把 500 期整批重插一遍（虽然无害，但白写几十个事务步骤）

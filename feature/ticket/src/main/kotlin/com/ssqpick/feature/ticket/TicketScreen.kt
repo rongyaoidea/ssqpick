@@ -1,4 +1,4 @@
-package com.ssqpick.feature.ticket
+﻿package com.ssqpick.feature.ticket
 
 import android.Manifest
 import android.content.ClipData
@@ -82,13 +82,13 @@ import com.ssqpick.rules.theoreticalBlueHitRate
 import com.ssqpick.rules.theoreticalRedDistribution
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /**
  * 选号主屏：把这一注号选出来，并给出这组号的即时反馈。
@@ -128,17 +128,19 @@ fun TicketScreen(
                         strategy = ui.strategy,
                         drawCount = ui.drawCount,
                         onKind = viewModel::setStrategyKind,
-                        onLookback = viewModel::setStrategyLookback,
                         onRedCount = viewModel::setStrategyRedCount,
                         onBlueCount = viewModel::setStrategyBlueCount,
                         onGenerate = viewModel::generateStrategy,
-                        onAuto = viewModel::setStrategyAuto,
+                        onCancel = viewModel::cancelStrategyWork,
                     )
                     Spacer(Modifier.height(14.dp))
                     StrategyBacktestCard(
                         strategy = ui.strategy,
                         drawCount = ui.drawCount,
                         onBacktest = viewModel::runStrategyBacktest,
+                        onCancel = viewModel::cancelStrategyWork,
+                        onLookback = viewModel::setStrategyLookback,
+                        onAuto = viewModel::setStrategyAuto,
                     )
                     Spacer(Modifier.height(14.dp))
                     CoverageEntryCard(onOpen = { coverageOpen = true })
@@ -620,7 +622,7 @@ private fun BacktestCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = SketchPalette.InkSoft,
             )
-            val line = remember(bt.cumulativeNet) { downsampleFloats(bt.cumulativeNet, 240) }
+            val line = remember(bt.cumulativeNet) { downsampleFloats(bt.cumulativeNet.map { it.toFloat() }, 240) }
             SketchLineChart(
                 values = line,
                 baseline = 0f,

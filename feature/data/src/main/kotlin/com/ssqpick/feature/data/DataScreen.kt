@@ -1,4 +1,4 @@
-package com.ssqpick.feature.data
+﻿package com.ssqpick.feature.data
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -70,11 +70,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DayOfWeek
-import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import org.koin.compose.viewmodel.koinViewModel
+import kotlin.time.Instant
 
 /**
  * 数据页：开奖日程、和值走势、冷热参考、开奖形态、模拟实验室。
@@ -448,7 +448,7 @@ private fun DrawRow(
             if (dayMatches.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "往年的今天（%d月%d日）".format(draw.date.monthNumber, draw.date.dayOfMonth),
+                    "往年的今天（%d月%d日）".format(draw.date.month.ordinal + 1, draw.date.day),
                     style = MaterialTheme.typography.labelSmall,
                     color = SketchPalette.InkSoft,
                 )
@@ -609,7 +609,7 @@ private fun QualityCard(q: DataQuality?) {
         )
         SketchMetaRow(
             label = "一二等奖金额",
-            value = if (q.missingPrizeCount == 0) "完整" else "缺 ${q.missingPrizeCount} 期",
+            value = if (q.missingPrizeCount == 0) "完整" else "缺 ${q.missingPrizeCount} 期（回报率偏低）",
             valueColor = if (q.missingPrizeCount == 0) SketchPalette.Ink else SketchPalette.RedInk,
         )
         SketchMetaRow(
@@ -670,8 +670,8 @@ private fun NextDrawCard(
         Spacer(Modifier.height(8.dp))
         Text(
             "预计 %d月%d日 %s 21:15".format(
-                next.monthNumber,
-                next.dayOfMonth,
+                next.month.ordinal + 1,
+                next.day,
                 weekdayZh(next.dayOfWeek),
             ),
             style = MaterialTheme.typography.titleMedium,

@@ -99,4 +99,12 @@ class DataQualityTest {
         assertFalse(q.healthy)
         assertEquals(0, q.totalDraws)
     }
+
+    @Test
+    fun `isValidDraw 拒绝重复红球与越界蓝球`() {
+        assertTrue(isValidDraw(draw("A", "2026-01-01", listOf(1, 2, 3, 4, 5, 33), 16)))
+        assertFalse(isValidDraw(draw("B", "2026-01-01", listOf(1, 1, 3, 4, 5, 6), 7)))
+        assertFalse(isValidDraw(draw("C", "2026-01-01", listOf(1, 2, 3, 4, 5, 34), 7)))
+        assertFalse(isValidDraw(draw("D", "2026-01-01", listOf(1, 2, 3, 4, 5, 6), 17)))
+    }
 }

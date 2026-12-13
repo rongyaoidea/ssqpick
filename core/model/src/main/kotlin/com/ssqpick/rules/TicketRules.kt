@@ -1,13 +1,13 @@
-package com.ssqpick.rules
+﻿package com.ssqpick.rules
 
 import com.ssqpick.model.Bet
 import com.ssqpick.model.Draw
 import com.ssqpick.model.PrizeTier
 import com.ssqpick.model.Ticket
 import com.ssqpick.model.TicketDraft
-import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /**
  * 双色球规则的全部领域逻辑：校验、注数、复式展开、对奖。
@@ -225,6 +225,13 @@ object TicketRules {
 
     /** 红球命中数 → 注数。 */
     fun redMatchCounts(draft: TicketDraft, draw: Draw): Map<Int, Long> = redMatchCounts(draft.toMasks(), redMaskOf(draw.red))
+
+    /** 命中 k 个红球的注数 → 红球命中总数，热循环里省掉 Map。 */
+    fun redHitTotal(masks: TicketMasks, drawRedMask: Long): Long {
+        var total = 0L
+        forEachRedCount(masks, drawRedMask) { k, count -> total += k.toLong() * count }
+        return total
+    }
 
     /** 位掩码版本：只依赖红球命中位，给模拟热循环复用。 */
     fun redMatchCounts(masks: TicketMasks, drawRedMask: Long): Map<Int, Long> {

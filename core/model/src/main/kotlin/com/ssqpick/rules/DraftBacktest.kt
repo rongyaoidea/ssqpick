@@ -31,8 +31,8 @@ data class DraftBacktest(
     val costYuan: Long,
     /** 按各期实付额累加的总奖金（元）。 */
     val prizeYuan: Long,
-    /** 逐期累计净收益（元）：奖金累计 − 投入累计。轨迹线直接用。 */
-    val cumulativeNet: List<Float> = emptyList(),
+    /** 逐期累计净收益（元）：奖金累计 − 投入累计；画图时再转 Float。 */
+    val cumulativeNet: List<Double> = emptyList(),
 ) {
     fun redRate(k: Int): Double = if (totalBetDraws > 0) {
         (redHitBets[k] ?: 0L).toDouble() / totalBetDraws
@@ -67,15 +67,16 @@ data class DraftBacktest(
  * [draws] 顺序不限；内部按日期升序累计，[DraftBacktest.cumulativeNet] 的
  * 时间轴因此总是从早到晚。
  */
-fun backtest(draft: TicketDraft, draws: List<Draw>): DraftBacktest {
-    if (!TicketRules.validate(draft).isValid) return DraftBacktest.empty(draws.size)
+fun backtest(draft: TicketDraft, draws: List<Draw>): DraftBacktest = backtestAscending(draft, draws.sortedWith(compareBy({ it.date }, { it.code })))
+
+/** [asc] 必须按日期升序；ViewModel 复用升序列表，避免每次草稿变化都全库排序。 */
+fun backtestAscending(draft: TicketDraft, asc: List<Draw>): DraftBacktest {
+    if (!TicketRules.validate(draft).isValid) return DraftBacktest.empty(asc.size)
     val bets = TicketRules.betCount(draft)
     val costPerDraw = bets * TicketRules.PRICE_YUAN
     val redAcc = HashMap<Int, Long>()
     val tierAcc = HashMap<PrizeTier, Long>()
-    // 开奖库按日期倒序返回；回测轨迹必须从早到晚，否则 cumulativeNet 是反的。
-    val asc = draws.sortedWith(compareBy({ it.date }, { it.code }))
-    val net = FloatArray(asc.size)
+    val net = DoubleArray(asc.size)
     var netRun = 0L
     var blueHit = 0L
     var winning = 0L
@@ -97,7 +98,7 @@ fun backtest(draft: TicketDraft, draws: List<Draw>): DraftBacktest {
         }
         prize += prizeThisDraw
         netRun += prizeThisDraw - costPerDraw
-        net[i] = netRun.toFloat()
+        net[i] = netRun.toDouble()
     }
     return DraftBacktest(
         draws = asc.size,

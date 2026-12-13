@@ -1,12 +1,12 @@
-package com.ssqpick.rules
+﻿package com.ssqpick.rules
 
 import com.ssqpick.model.Draw
 import com.ssqpick.model.Purchase
 import com.ssqpick.model.Ticket
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 // 复盘页的数据来源。全部是纯函数：输入购买/票/开奖，输出可直接上屏的汇总。
 // 口径与 [ledgerOf] 同源（一笔购买绑到它自己那期），复盘页各块之间不会打架。
@@ -40,7 +40,7 @@ fun monthlyLedger(
     val acc = HashMap<Int, Acc>()
     for (p in purchases) {
         val date = Instant.fromEpochMilliseconds(p.purchasedAtEpochMs).toLocalDateTime(zone).date
-        val key = date.year * 12 + (date.monthNumber - 1)
+        val key = date.year * 12 + date.month.ordinal
         val a = acc.getOrPut(key) { Acc() }
         a.count++
         a.cost += p.costYuan

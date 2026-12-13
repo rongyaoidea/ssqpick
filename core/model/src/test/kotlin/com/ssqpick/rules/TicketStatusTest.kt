@@ -1,14 +1,14 @@
-package com.ssqpick.rules
+﻿package com.ssqpick.rules
 
 import com.ssqpick.model.Draw
 import com.ssqpick.model.PrizeTier
 import com.ssqpick.model.Ticket
 import com.ssqpick.model.TicketDraft
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Instant
 
 class TicketStatusTest {
 

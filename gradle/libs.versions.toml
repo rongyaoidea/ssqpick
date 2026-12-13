@@ -1,7 +1,7 @@
 [versions]
 agp = "9.4.0"
-appVersion = "1.6.0"
-versionCode = "20"
+appVersion = "1.6.1"
+versionCode = "21"
 compileSdk = "37"
 minSdk = "26"
 targetSdk = "37"

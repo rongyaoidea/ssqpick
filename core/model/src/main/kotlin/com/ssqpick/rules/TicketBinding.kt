@@ -1,15 +1,15 @@
-package com.ssqpick.rules
+﻿package com.ssqpick.rules
 
 import com.ssqpick.model.Draw
 import com.ssqpick.model.Ticket
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 // 选号与期号的绑定。
 //
@@ -66,5 +66,5 @@ fun targetLabel(epochMs: Long, drawsAsc: List<Draw>): String {
     // 不能用"现在"——库落后时那会指到更晚的一期
     val target = targetDrawDate(epochMs)
     val next = DrawSchedule.nextDrawAfter(LocalDateTime(target, LocalTime(0, 0))).date
-    return "${next.monthNumber}月${next.dayOfMonth}日开奖"
+    return "${next.month.ordinal + 1}月${next.day}日开奖"
 }

@@ -42,6 +42,12 @@ data class DataQuality(
     }
 }
 
+/** 单期开奖数据是否可用于对奖/回测；同步和入库前都用它挡脏数据。 */
+fun isValidDraw(d: Draw): Boolean = d.red.size == RED_COUNT &&
+    d.red.toSet().size == RED_COUNT &&
+    d.red.all { it in 1..RED_TOTAL } &&
+    d.blue in 1..BLUE_TOTAL
+
 /** [draws] 顺序不限；同 code 重复视为坏数据。 */
 fun dataQualityOf(draws: List<Draw>, today: LocalDate): DataQuality {
     if (draws.isEmpty()) return DataQuality()
@@ -53,11 +59,7 @@ fun dataQualityOf(draws: List<Draw>, today: LocalDate): DataQuality {
     var offSchedule = 0
 
     for (d in sorted) {
-        val badNumbers = d.red.size != RED_COUNT ||
-            d.red.toSet().size != RED_COUNT ||
-            d.red.any { it !in 1..RED_TOTAL } ||
-            d.blue !in 1..BLUE_TOTAL
-        if (!seenCodes.add(d.code) || badNumbers) invalid += d.code
+        if (!seenCodes.add(d.code) || !isValidDraw(d)) invalid += d.code
         if (d.prizeGrades.none { it.tier == PrizeTier.FIRST && it.amountPerTicket > 0 } &&
             d.prizeGrades.none { it.tier == PrizeTier.SECOND && it.amountPerTicket > 0 }
         ) {
