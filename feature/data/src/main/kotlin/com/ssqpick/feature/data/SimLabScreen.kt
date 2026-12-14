@@ -82,7 +82,7 @@ fun SimLabScreen(
             .fillMaxSize()
             .background(SketchPalette.Canvas)
             .verticalScroll(scroll)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(10.dp))
         Row(

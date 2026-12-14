@@ -77,7 +77,7 @@ fun CheckScreen(
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
             item {
-                Column(Modifier.padding(horizontal = 14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(6.dp))
                     TargetCard(
                         target = ui.target,
@@ -91,7 +91,7 @@ fun CheckScreen(
             }
 
             item {
-                Column(Modifier.padding(horizontal = 14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
                     SummaryCard(
                         totalAmountYuan = ui.totalAmountYuan,
                         ticketCount = ui.results.size,
@@ -123,7 +123,7 @@ fun CheckScreen(
 
             if (ui.results.isEmpty()) {
                 item {
-                    Column(Modifier.padding(horizontal = 14.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
                         SketchCard(seed = "check-empty", tilt = 0.3f) {
                             Text(
                                 "点上面的“同步并对奖”，核对本地保存的、属于本期的号码。",
@@ -136,7 +136,7 @@ fun CheckScreen(
                 }
             } else if (visibleResults.isEmpty()) {
                 item {
-                    Column(Modifier.padding(horizontal = 14.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
                         SketchCard(seed = "check-filter-empty", tilt = 0.2f) {
                             Text(
                                 "没有“${filter.label}”的结果。",
@@ -149,7 +149,7 @@ fun CheckScreen(
                 }
             } else {
                 items(visibleResults, key = { it.ticketId }) { r ->
-                    Column(Modifier.padding(horizontal = 14.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
                         ResultCard(r, viewModel::tierLines)
                         Spacer(Modifier.height(12.dp))
                     }

@@ -58,6 +58,7 @@ import com.ssqpick.designsystem.sketch.SketchBarRow
 import com.ssqpick.designsystem.sketch.SketchButton
 import com.ssqpick.designsystem.sketch.SketchCard
 import com.ssqpick.designsystem.sketch.SketchChip
+import com.ssqpick.designsystem.sketch.SketchDivider
 import com.ssqpick.designsystem.sketch.SketchLineChart
 import com.ssqpick.designsystem.sketch.SketchMetaRow
 import com.ssqpick.designsystem.sketch.SketchMiniButton
@@ -90,9 +91,14 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
+/** 合并后的选号页有两种模式：手选（默认）与策略研究。摇号机是第三种模式，在 app 壳层。 */
+enum class TicketSection { MANUAL, STRATEGY }
+
 /**
  * 选号主屏：把这一注号选出来，并给出这组号的即时反馈。
  *
+ * 手选模式：一行开奖状态 → 号码网格（首屏核心）→ 指纹 → 覆盖助手 → 守号回测。
+ * 策略模式：策略选号 + 策略回测在前，生成后同样落到号码草稿与保存按钮。
  * 指纹与回测绑定的是"正在选的那组号"（draft），所以留在这里、跟着选号走；
  * 已保存的号码与"已发生的记录"（战绩/日历）分别在"对奖"和"复盘"页。
  */
@@ -100,6 +106,7 @@ import kotlin.time.Instant
 fun TicketScreen(
     viewModel: TicketViewModel,
     modifier: Modifier = Modifier,
+    section: TicketSection = TicketSection.MANUAL,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val stats by viewModel.stats.collectAsStateWithLifecycle()
@@ -115,36 +122,36 @@ fun TicketScreen(
             contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
         ) {
             item {
-                Column(Modifier.padding(horizontal = 14.dp)) {
-                    Spacer(Modifier.height(6.dp))
-                    SyncCard(
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Spacer(Modifier.height(4.dp))
+                    CompactSyncBar(
                         drawCount = ui.drawCount,
                         message = ui.syncMessage,
                         newest = ui.newestDraw,
                         onSync = viewModel::syncDraws,
                     )
-                    Spacer(Modifier.height(14.dp))
-                    StrategyCard(
-                        strategy = ui.strategy,
-                        drawCount = ui.drawCount,
-                        onKind = viewModel::setStrategyKind,
-                        onRedCount = viewModel::setStrategyRedCount,
-                        onBlueCount = viewModel::setStrategyBlueCount,
-                        onGenerate = viewModel::generateStrategy,
-                        onCancel = viewModel::cancelStrategyWork,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    StrategyBacktestCard(
-                        strategy = ui.strategy,
-                        drawCount = ui.drawCount,
-                        onBacktest = viewModel::runStrategyBacktest,
-                        onCancel = viewModel::cancelStrategyWork,
-                        onLookback = viewModel::setStrategyLookback,
-                        onAuto = viewModel::setStrategyAuto,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    CoverageEntryCard(onOpen = { coverageOpen = true })
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
+                    if (section == TicketSection.STRATEGY) {
+                        StrategyCard(
+                            strategy = ui.strategy,
+                            drawCount = ui.drawCount,
+                            onKind = viewModel::setStrategyKind,
+                            onRedCount = viewModel::setStrategyRedCount,
+                            onBlueCount = viewModel::setStrategyBlueCount,
+                            onGenerate = viewModel::generateStrategy,
+                            onCancel = viewModel::cancelStrategyWork,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        StrategyBacktestCard(
+                            strategy = ui.strategy,
+                            drawCount = ui.drawCount,
+                            onBacktest = viewModel::runStrategyBacktest,
+                            onCancel = viewModel::cancelStrategyWork,
+                            onLookback = viewModel::setStrategyLookback,
+                            onAuto = viewModel::setStrategyAuto,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
                     DraftCard(
                         ui = ui,
                         stats = stats,
@@ -162,6 +169,8 @@ fun TicketScreen(
                     Spacer(Modifier.height(14.dp))
                     FingerprintStrip(fingerprint)
                     Spacer(Modifier.height(14.dp))
+                    CoverageEntryCard(onOpen = { coverageOpen = true })
+                    Spacer(Modifier.height(14.dp))
                     BacktestCard(
                         bt = bt,
                         draft = ui.draft,
@@ -177,16 +186,27 @@ fun TicketScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(SketchPalette.Canvas)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .background(SketchPalette.Paper),
         ) {
-            SketchButton(
-                label = if (ui.isValid) "保存这注（${ui.betCount} 注 / ${ui.priceYuan} 元）" else "保存这注",
-                onClick = { viewModel.save() },
-                enabled = ui.isValid,
-                seed = "ticket-save-sticky",
-                tilt = -0.3f,
+            SketchDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                ink = SketchPalette.Rule,
+                strokeWidth = 1.dp,
+                seed = "ticket-save-bar",
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                SketchButton(
+                    label = if (ui.isValid) "保存这注（${ui.betCount} 注 / ${ui.priceYuan} 元）" else "保存这注",
+                    onClick = { viewModel.save() },
+                    enabled = ui.isValid,
+                    seed = "ticket-save-sticky",
+                    tilt = -0.2f,
+                )
+            }
         }
     }
 
@@ -206,37 +226,39 @@ fun TicketScreen(
     }
 }
 
+/** 一行开奖状态条：把原来的整张“开奖数据”卡压成一行，给号码网格让出首屏。 */
 @Composable
-private fun SyncCard(
+private fun CompactSyncBar(
     drawCount: Long,
     message: String?,
     newest: com.ssqpick.model.Draw?,
     onSync: () -> Unit,
 ) {
-    SketchCard(seed = "ticket-sync", tilt = 0.3f) {
-        SketchSectionTitle("开奖数据")
-        Spacer(Modifier.height(8.dp))
-        Text(
-            newest?.let { "已存 $drawCount 期 · 最新第 ${it.code} 期 ${it.date}" }
-                ?: "本地尚无开奖数据",
-            style = MaterialTheme.typography.bodyMedium,
-            color = SketchPalette.Ink,
-        )
-        Text(
-            "数据来源：中国福彩发行管理中心官方公告（2013 年至今，首次同步会补齐全部历史）。",
-            style = MaterialTheme.typography.bodySmall,
-            color = SketchPalette.InkSoft,
-        )
-        message?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = SketchPalette.Ink)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .sketchBox(seed = "ticket-sync", filled = false, corner = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                newest?.let { "已存 $drawCount 期 · 最新第 ${it.code} 期" } ?: "本地尚无开奖数据",
+                style = MaterialTheme.typography.labelMedium,
+                color = SketchPalette.Ink,
+            )
+            Text(
+                message ?: newest?.let { "${it.date} · 官方公告数据" } ?: "首次同步会补齐 2013 年至今",
+                style = MaterialTheme.typography.labelSmall,
+                color = SketchPalette.InkSoft,
+                maxLines = 1,
+            )
         }
-        Spacer(Modifier.height(10.dp))
-        SketchButton(
-            label = "从官方同步开奖数据",
-            onClick = onSync,
-            filled = false,
+        Spacer(Modifier.width(8.dp))
+        SketchMiniButton(
+            label = if (message != null) "同步中…" else "同步",
             seed = "ticket-sync-btn",
-            tilt = 0.4f,
+            onClick = onSync,
         )
     }
 }

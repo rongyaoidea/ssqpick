@@ -194,6 +194,8 @@ fun DataScreen(
 
     var expandedCode by rememberSaveable { mutableStateOf<String?>(null) }
     var drawQuery by rememberSaveable { mutableStateOf("") }
+    var deepOpen by rememberSaveable { mutableStateOf(false) }
+    var toolsOpen by rememberSaveable { mutableStateOf(false) }
     val visibleDraws = remember(drawList, drawQuery) {
         val q = drawQuery.trim()
         if (q.isEmpty()) {
@@ -222,7 +224,7 @@ fun DataScreen(
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(6.dp))
                 NextDrawCard(
                     newest = newest,
@@ -236,69 +238,104 @@ fun DataScreen(
                 Spacer(Modifier.height(14.dp))
                 LatestDrawCard(newest)
                 Spacer(Modifier.height(14.dp))
-                QualityCard(quality)
-                Spacer(Modifier.height(14.dp))
-                SimCard(
-                    ui = labUi,
-                    onOpen = {
-                        simLab.setDraft(currentDraft())
-                        labOpen = true
-                    },
-                )
-                Spacer(Modifier.height(14.dp))
-                BackupCard(
-                    message = backupMessage,
-                    busy = backupBusy,
-                    onExport = {
-                        backupMessage = null
-                        val date = Instant.fromEpochMilliseconds(System.currentTimeMillis())
-                            .toLocalDateTime(TimeZone.currentSystemDefault()).date
-                        exportLauncher.launch("ssqpick-backup-$date.json")
-                    },
-                    onImport = {
-                        backupMessage = null
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-                    },
-                )
-                Spacer(Modifier.height(14.dp))
             }
         }
+        // 核心数据：冷热、和值、形态默认展开，先给“数据”
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
-                TrendCard(trend)
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-        item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 StatsCard(stats)
                 Spacer(Modifier.height(14.dp))
             }
         }
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
-                CoOccurrenceCard(cooc)
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                TrendCard(trend)
                 Spacer(Modifier.height(14.dp))
             }
         }
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
-                FollowCard(
-                    report = follow,
-                    target = followTarget,
-                    onSelect = viewModel::selectFollowTarget,
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-        item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 ShapeCard(shape)
                 Spacer(Modifier.height(14.dp))
             }
         }
+        // 深度统计：同出/相克、历史跟随是描述性研究，折叠
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                DataGroupHeader(
+                    title = "深度统计",
+                    subtitle = "同出与相克 · 历史跟随（描述性统计，不预示下期）",
+                    expanded = deepOpen,
+                    seed = "data-deep",
+                    onToggle = { deepOpen = !deepOpen },
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+        if (deepOpen) {
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    CoOccurrenceCard(cooc)
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    FollowCard(
+                        report = follow,
+                        target = followTarget,
+                        onSelect = viewModel::selectFollowTarget,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+        }
+        // 工具与设置：模拟实验室、数据质量、备份，折叠收在往期开奖之前
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                DataGroupHeader(
+                    title = "工具与设置",
+                    subtitle = "模拟实验室 · 数据质量 · 备份恢复",
+                    expanded = toolsOpen,
+                    seed = "data-tools",
+                    onToggle = { toolsOpen = !toolsOpen },
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+        if (toolsOpen) {
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    SimCard(
+                        ui = labUi,
+                        onOpen = {
+                            simLab.setDraft(currentDraft())
+                            labOpen = true
+                        },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    QualityCard(quality)
+                    Spacer(Modifier.height(14.dp))
+                    BackupCard(
+                        message = backupMessage,
+                        busy = backupBusy,
+                        onExport = {
+                            backupMessage = null
+                            val date = Instant.fromEpochMilliseconds(System.currentTimeMillis())
+                                .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                            exportLauncher.launch("ssqpick-backup-$date.json")
+                        },
+                        onImport = {
+                            backupMessage = null
+                            importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 SketchCard(seed = "data-draws-head", tilt = 0.25f) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -336,7 +373,7 @@ fun DataScreen(
         }
         if (visibleDraws.isEmpty() && drawQuery.isNotBlank()) {
             item {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
                         "没有匹配“$drawQuery”的期号或日期。",
                         style = MaterialTheme.typography.bodySmall,
@@ -360,6 +397,39 @@ fun DataScreen(
     }
 }
 
+/** 可折叠分组头：深度统计 / 工具与设置共用，点击整行展开或收起。 */
+@Composable
+private fun DataGroupHeader(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    seed: String,
+    onToggle: () -> Unit,
+) {
+    SketchCard(seed = seed, tilt = if (expanded) 0f else 0.15f) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SketchSectionTitle(title, modifier = Modifier.weight(1f))
+            Spacer(Modifier.padding(start = 8.dp))
+            SketchChip(
+                label = if (expanded) "收起" else "展开",
+                seed = "$seed-tag",
+                fill = null,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = SketchPalette.InkSoft,
+        )
+    }
+}
+
 /** 单期开奖行：点开看详情。为 2000+ 行性能，刻意不用手绘卡片（每行一次抖动路径没意义）。 */
 @Composable
 private fun DrawRow(
@@ -372,7 +442,7 @@ private fun DrawRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 7.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),

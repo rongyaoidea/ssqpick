@@ -53,7 +53,7 @@ internal fun SmsCopyStrip(
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .sketchBox(seed = "copy-strip-${feedback.body.hashCode()}", filled = false),
     ) {
         Column(
@@ -97,7 +97,7 @@ internal fun MultiCopyBar(
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .sketchBox(seed = "multi-copy-bar", filled = false),
     ) {
         Row(

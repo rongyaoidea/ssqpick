@@ -119,6 +119,7 @@ fun ReviewScreen(
     val monthlyBudget by viewModel.monthlyBudget.collectAsStateWithLifecycle()
     val monthCost by viewModel.currentMonthCost.collectAsStateWithLifecycle()
     var budgetSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var diagOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -127,7 +128,7 @@ fun ReviewScreen(
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -155,37 +156,67 @@ fun ReviewScreen(
             }
         }
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 MonthlyBillCard(bill)
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-        item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
-                CoverageCard(coverage, stats)
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-        item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
-                HoldSwitchCard(holdSwitch)
                 Spacer(Modifier.height(14.dp))
             }
         }
         if (pending.isNotEmpty()) {
             item {
-                Column(Modifier.padding(horizontal = 14.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
                     PendingCard(pending)
                     Spacer(Modifier.height(14.dp))
                 }
             }
         }
         item {
-            Column(Modifier.padding(horizontal = 14.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 CalendarCard(marks = calendarMarks, dayEntries = dayEntries)
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(14.dp))
             }
         }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SketchCard(seed = "review-diag", tilt = if (diagOpen) 0f else 0.15f) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button, onClick = { diagOpen = !diagOpen }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SketchSectionTitle("诊断", modifier = Modifier.weight(1f))
+                        Spacer(Modifier.padding(start = 8.dp))
+                        SketchChip(
+                            label = if (diagOpen) "收起" else "展开",
+                            seed = "review-diag-tag",
+                            fill = null,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "号码覆盖 · 守号 vs 换号（只做诊断，不预示下期）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SketchPalette.InkSoft,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+        if (diagOpen) {
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    CoverageCard(coverage, stats)
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    HoldSwitchCard(holdSwitch)
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 
     if (budgetSheetOpen) {

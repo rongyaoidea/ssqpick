@@ -192,14 +192,14 @@ fun SavedTicketsSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SketchSectionTitle("已保存的号码", modifier = Modifier.weight(1f))
+            SketchSectionTitle("我的票", modifier = Modifier.weight(1f))
             SketchChip(
                 label = if (visibleTickets.size == tickets.size) {
                     "${tickets.size} 张"
@@ -447,6 +447,7 @@ private fun TicketRow(
     onUndo: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var moreOpen by rememberSaveable(ticket.id) { mutableStateOf(false) }
     SketchCard(seed = "ticket-${ticket.id}", tilt = if (ticket.id % 2L == 0L) 0.25f else -0.25f) {
         Row(
             Modifier.fillMaxWidth(),
@@ -579,13 +580,20 @@ private fun TicketRow(
                 onClick = onRecord,
                 filled = true,
             )
-            SketchMiniButton(label = "备注", seed = "ticket-label-${ticket.id}", onClick = onRename)
-            SketchMiniButton(label = "复制", seed = "ticket-dup-${ticket.id}", onClick = onDuplicate)
-            SketchMiniButton(label = "改号", seed = "ticket-edit-${ticket.id}", onClick = onEdit)
-            if ((summary?.count ?: 0) > 0) {
-                SketchMiniButton(label = "撤销购买", seed = "ticket-undo-${ticket.id}", onClick = onUndo)
+            SketchMiniButton(
+                label = if (moreOpen) "收起" else "更多",
+                seed = "ticket-more-${ticket.id}",
+                onClick = { moreOpen = !moreOpen },
+            )
+            if (moreOpen) {
+                SketchMiniButton(label = "备注", seed = "ticket-label-${ticket.id}", onClick = onRename)
+                SketchMiniButton(label = "复制", seed = "ticket-dup-${ticket.id}", onClick = onDuplicate)
+                SketchMiniButton(label = "改号", seed = "ticket-edit-${ticket.id}", onClick = onEdit)
+                if ((summary?.count ?: 0) > 0) {
+                    SketchMiniButton(label = "撤销购买", seed = "ticket-undo-${ticket.id}", onClick = onUndo)
+                }
+                SketchMiniButton(label = "删除", seed = "ticket-del-${ticket.id}", onClick = onDelete)
             }
-            SketchMiniButton(label = "删除", seed = "ticket-del-${ticket.id}", onClick = onDelete)
         }
     }
 }

@@ -54,10 +54,10 @@ import com.ssqpick.designsystem.theme.SsqMotion
  * 界面其余部分保持中性——球因此成为画面里唯一醒目的东西。
  */
 object BallColors {
-    val Red = Color(0xFFE23A2E)
-    val Blue = Color(0xFF2C6BD4)
-    val RedLift = Color(0xFFFF6A5A)
-    val BlueLift = Color(0xFF6BA0F5)
+    val Red = Color(0xFFD8382D)
+    val Blue = Color(0xFF2A60C8)
+    val RedLift = Color(0xFFFF7A69)
+    val BlueLift = Color(0xFF7FA9F2)
 }
 
 /**
@@ -143,6 +143,14 @@ fun NumberBall(
         modifier = modifier
             .size(size)
             .scale(scale)
+            // 纸面上的极淡投影：让球"放"在纸上，而不是浮在 UI 上
+            .drawBehind {
+                drawCircle(
+                    color = SketchPalette.Shadow,
+                    radius = this.size.minDimension / 2f,
+                    center = androidx.compose.ui.geometry.Offset(center.x, center.y + 1.6.dp.toPx()),
+                )
+            }
             .clip(CircleShape)
             .background(fill)
             // 手绘描边：实心圆保持规整（号码要读得清），外面套一圈抖动的墨线。
@@ -151,7 +159,7 @@ fun NumberBall(
                 val r = this.size.minDimension / 2f
                 drawPath(
                     path = ringCache.circle(center, r, wobble = 0.035f, seed = ringSeed),
-                    color = if (selected) ringInk.copy(alpha = 0.55f) else ringInk,
+                    color = if (selected) ringInk.copy(alpha = 0.50f) else ringInk,
                     style = Stroke(width = strokeDp.toPx(), cap = StrokeCap.Round),
                 )
                 if (bold && selected) {

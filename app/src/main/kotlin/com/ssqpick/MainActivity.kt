@@ -8,38 +8,57 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -55,26 +74,29 @@ import com.ssqpick.feature.check.CheckScreen
 import com.ssqpick.feature.check.CheckViewModel
 import com.ssqpick.feature.data.DataScreen
 import com.ssqpick.feature.data.DataViewModel
-import com.ssqpick.feature.machine.MachineScreen
-import com.ssqpick.feature.machine.MachineViewModel
 import com.ssqpick.feature.ticket.ReviewScreen
 import com.ssqpick.feature.ticket.SavedTicketsSection
-import com.ssqpick.feature.ticket.TicketScreen
 import com.ssqpick.feature.ticket.TicketViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
-/** 五个顶层页。 */
+/** 四个顶层页：摇号并入“选号”成为页内模式，底部只留四个主任务。 */
 private enum class TopTab(
     val route: String,
     val label: String,
     val title: String,
     val subtitle: String,
 ) {
-    MACHINE("machine", "摇号", "摇号机", "CSPRNG 选号 · 物理演示"),
-    TICKET("ticket", "选号", "选号", "手选 / 策略 / 机选"),
+    PICK("pick", "选号", "选号", "手选 · 摇号机 · 策略"),
     CHECK("check", "对奖", "对奖", "按期核对 · 合计奖金"),
     REVIEW("review", "复盘", "复盘", "只读账本 · 预算回顾"),
     DATA("data", "数据", "数据", "开奖数据 · 历史统计"),
+}
+
+private fun TopTab.icon() = when (this) {
+    TopTab.PICK -> Icons.Filled.FormatListNumbered
+    TopTab.CHECK -> Icons.Filled.EmojiEvents
+    TopTab.REVIEW -> Icons.Filled.QueryStats
+    TopTab.DATA -> Icons.Filled.Insights
 }
 
 class MainActivity : ComponentActivity() {
@@ -83,7 +105,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             // 主题只在这里包一层，feature 屏幕直接消费 MaterialTheme。
-            // 纸墨手绘是浅色语言（纸面暖白 + 墨线），深色下会整套反白失效，
+            // 纸墨是浅色语言（纸面暖白 + 墨线），深色下会整套反白失效，
             // 所以这里锁定浅色：整个应用就是一张纸，不跟随系统深色。
             SsqTheme(darkTheme = false) {
                 Surface(
@@ -106,58 +128,36 @@ private fun AppScaffold() {
     val current = backStack?.destination
     val active = TopTab.entries.firstOrNull { tab ->
         current?.hierarchy?.any { it.route == tab.route } == true
-    } ?: TopTab.MACHINE
+    } ?: TopTab.PICK
+
+    fun select(tab: TopTab) {
+        if (tab == active) return
+        navController.navigate(tab.route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = SketchPalette.Canvas,
         topBar = { AppHeader(active) },
-        bottomBar = {
-            NavigationBar {
-                TopTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = tab == active,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = when (tab) {
-                                    TopTab.MACHINE -> Icons.Filled.Casino
-                                    TopTab.TICKET -> Icons.Filled.FormatListNumbered
-                                    TopTab.CHECK -> Icons.Filled.EmojiEvents
-                                    TopTab.REVIEW -> Icons.Filled.QueryStats
-                                    TopTab.DATA -> Icons.Filled.Insights
-                                },
-                                contentDescription = tab.label,
-                            )
-                        },
-                        label = { Text(tab.label) },
-                    )
-                }
-            }
-        },
+        bottomBar = { PaperBottomBar(active = active, onSelect = { select(it) }) },
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = TopTab.MACHINE.route,
+            startDestination = TopTab.PICK.route,
             modifier = Modifier.padding(padding),
             // 顶层 tab 切换：按序号方向做小幅横移 + 快速淡入淡出。
-            // 库默认只有整屏淡入淡出，切页"几乎没动"，底栏五个 tab 的左右关系读不出来。
+            // 库默认只有整屏淡入淡出，切页"几乎没动"，底栏四个 tab 的左右关系读不出来。
             enterTransition = { tabEnter() },
             exitTransition = { tabExit() },
             popEnterTransition = { tabEnter() },
             popExitTransition = { tabExit() },
         ) {
-            composable(TopTab.MACHINE.route) {
-                val vm: MachineViewModel = koinViewModel()
-                MachineScreen(viewModel = vm)
-            }
-            composable(TopTab.TICKET.route) {
-                TicketScreen(viewModel = ticketViewModel)
+            composable(TopTab.PICK.route) {
+                PickHubScreen(ticketViewModel = ticketViewModel)
             }
             composable(TopTab.CHECK.route) {
                 val vm: CheckViewModel = koinViewModel()
@@ -167,7 +167,7 @@ private fun AppScaffold() {
                         SavedTicketsSection(
                             viewModel = ticketViewModel,
                             onTicketEdited = {
-                                navController.navigate(TopTab.TICKET.route) {
+                                navController.navigate(TopTab.PICK.route) {
                                     launchSingleTop = true
                                 }
                             },
@@ -201,7 +201,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabDirection(): In
 
 /**
  * 进入的页面：从方向侧滑入 + 快速淡入。
- * 位移只给 1/8 屏宽——是"页面挪了一下"的暗示，不是整屏横推；
+ * 位移只给 1/10 屏宽——是"页面挪了一下"的暗示，不是整屏横推；
  * 弹簧沿用 [SsqMotion]（阻尼 0.86，过冲极小，禁止 bounce）。
  */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(): EnterTransition {
@@ -211,7 +211,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(): EnterT
             dampingRatio = SsqMotion.SPRING_DAMPING,
             stiffness = SsqMotion.SPRING_STIFFNESS,
         ),
-        initialOffsetX = { d * it / 8 },
+        initialOffsetX = { d * it / 10 },
     ) + fadeIn(tween(SsqMotion.QUICK_MS))
 }
 
@@ -223,14 +223,19 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit(): ExitTra
             dampingRatio = SsqMotion.SPRING_DAMPING,
             stiffness = SsqMotion.SPRING_STIFFNESS,
         ),
-        targetOffsetX = { -d * it / 8 },
+        targetOffsetX = { -d * it / 10 },
     ) + fadeOut(tween(SsqMotion.QUICK_MS))
 }
 
-/** 统一的应用头部：应用名 + 当前页标题 + 一句诚实的副标题。 */
+/**
+ * 刊头式应用头部：eyebrow 小标 + 大标题 + 页码 + 一句诚实副标题。
+ *
+ * 这是 Opus 5.5 作品里常见的 editorial masthead 结构：层级全靠字号、字距、
+ * 发丝线和留白，不用色块和渐变。标题跟着页面切换做快速淡换。
+ */
 @Composable
 private fun AppHeader(active: TopTab) {
-    Surface(color = MaterialTheme.colorScheme.background) {
+    Surface(color = SketchPalette.Canvas) {
         // 这里有两个必须同时满足的约束，缺一不可：
         //
         // 1. **不能用 fillMaxSize**。Material3 的 Scaffold 用
@@ -242,36 +247,147 @@ private fun AppHeader(active: TopTab) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 120.dp)
+                .heightIn(max = 160.dp)
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "双色球选号机",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Spacer(Modifier.weight(1f))
-                // 标题跟着页面一起换：快速淡换，避免页面在动、标题硬切
-                Crossfade(
-                    targetState = active.title,
-                    animationSpec = tween(SsqMotion.QUICK_MS),
-                    label = "header-title",
-                ) { title ->
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        title,
-                        style = MaterialTheme.typography.labelMedium,
+                        "SSQ PICK  /  双色球选号机",
+                        style = MaterialTheme.typography.labelSmall,
                         color = SketchPalette.InkSoft,
+                        letterSpacing = 1.4.sp,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Crossfade(
+                        targetState = active,
+                        animationSpec = tween(SsqMotion.QUICK_MS),
+                        label = "header-title",
+                    ) { tab ->
+                        Text(
+                            tab.title,
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = SketchPalette.Ink,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "%02d / %02d".format(active.ordinal + 1, TopTab.entries.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SketchPalette.Ink,
+                        letterSpacing = 1.2.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        active.subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SketchPalette.InkSoft,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = 150.dp),
                     )
                 }
             }
-            Spacer(Modifier.padding(top = 2.dp))
-            Text(
-                active.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = SketchPalette.InkSoft,
+            Spacer(Modifier.height(8.dp))
+            SketchDivider(seed = "app-header", ink = SketchPalette.Rule, strokeWidth = 1.dp)
+        }
+    }
+}
+
+/**
+ * 纸面底栏：不用 Material3 的 tonal indicator。
+ *
+ * 选中项是一个墨色小胶囊（图标反白）+ 加粗标签，未选中只有淡墨图标；
+ * 颜色切换走 170ms tween，胶囊缩放走紧阻尼弹簧（不过冲）。
+ */
+@Composable
+private fun PaperBottomBar(
+    active: TopTab,
+    onSelect: (TopTab) -> Unit,
+) {
+    Surface(color = SketchPalette.Paper) {
+        Column {
+            SketchDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                ink = SketchPalette.Rule,
+                strokeWidth = 1.dp,
+                seed = "paper-bottom-bar",
             )
-            SketchDivider(seed = "app-header", ink = SketchPalette.InkFaint)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(62.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TopTab.entries.forEach { tab ->
+                    val selected = tab == active
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) SketchPalette.Paper else SketchPalette.InkSoft,
+                        animationSpec = tween(SsqMotion.QUICK_MS),
+                        label = "nav-tint",
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) SketchPalette.Ink else SketchPalette.InkSoft,
+                        animationSpec = tween(SsqMotion.QUICK_MS),
+                        label = "nav-label",
+                    )
+                    val pillColor by animateColorAsState(
+                        targetValue = if (selected) SketchPalette.Ink else Color.Transparent,
+                        animationSpec = tween(SsqMotion.QUICK_MS),
+                        label = "nav-pill",
+                    )
+                    val pillScale by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0.92f,
+                        animationSpec = spring(
+                            dampingRatio = SsqMotion.SPRING_DAMPING_TIGHT,
+                            stiffness = SsqMotion.SPRING_STIFFNESS_TIGHT,
+                        ),
+                        label = "nav-scale",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(
+                                selected = selected,
+                                onClick = { onSelect(tab) },
+                                role = Role.Tab,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(42.dp)
+                                .height(28.dp)
+                                .scale(pillScale)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(pillColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = tab.icon(),
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = labelColor,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
         }
     }
 }

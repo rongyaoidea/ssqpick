@@ -1,6 +1,11 @@
 package com.ssqpick.designsystem.sketch
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,25 +15,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ssqpick.designsystem.theme.SsqMotion
 import kotlin.random.Random
 
 /**
@@ -41,17 +54,20 @@ import kotlin.random.Random
  *   号码的可读性是这个应用的底线，不能为了风格牺牲。
  */
 object SketchPalette {
-    val Paper = Color(0xFFFBF8F2)
-    val Canvas = Color(0xFFF1ECE2)
-    val Ink = Color(0xFF23201C)
-    val InkSoft = Color(0xFF6E675E)
-    val InkFaint = Color(0xFFB9B0A3)
-    val Highlighter = Color(0xFFFFE9A8)
-    val HighlighterMint = Color(0xFFBFF0DC)
-    val RedInk = Color(0xFFD8453A)
-    val BlueInk = Color(0xFF3A6FD8)
-    val RedBall = Color(0xFFE23A2E)
-    val BlueBall = Color(0xFF2C6BD4)
+    val Paper = Color(0xFFFBF7EF)
+    val Canvas = Color(0xFFEEE7DA)
+    val Well = Color(0xFFE6DFD2)
+    val Ink = Color(0xFF1E1B18)
+    val InkSoft = Color(0xFF6A635A)
+    val InkFaint = Color(0xFFB5AC9E)
+    val Rule = Color(0xFFD5CCBD)
+    val Shadow = Color(0x141E1B18)
+    val Highlighter = Color(0xFFF5E4AE)
+    val HighlighterMint = Color(0xFFCFE9DC)
+    val RedInk = Color(0xFFC63D31)
+    val BlueInk = Color(0xFF2F64C4)
+    val RedBall = Color(0xFFD8382D)
+    val BlueBall = Color(0xFF2A60C8)
 }
 
 /**
@@ -67,9 +83,9 @@ fun SketchCard(
     seed: Any? = null,
     container: Color = SketchPalette.Paper,
     ink: Color = SketchPalette.Ink,
-    corner: Dp = 14.dp,
-    strokeWidth: Dp = 1.6.dp,
-    jitter: Dp = 1.7.dp,
+    corner: Dp = 16.dp,
+    strokeWidth: Dp = 1.2.dp,
+    jitter: Dp = 1.15.dp,
     tilt: Float = 0f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -78,17 +94,22 @@ fun SketchCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (tilt != 0f) Modifier.rotate(tilt) else Modifier)
+            // 轻微倾斜保留"手摆纸片"的松弛感，但封顶 ±0.35°：超过就会显得歪而不是随意
+            .then(if (tilt != 0f) Modifier.rotate(tilt.coerceIn(-0.35f, 0.35f)) else Modifier)
             .drawBehind {
                 val path = cache.roundRect(size, corner.toPx(), jitter.toPx(), s)
+                // 极淡的纸下投影：不是 Material elevation，只是把纸从画布上抬起 2dp
+                translate(top = 2.5.dp.toPx()) {
+                    drawPath(path, SketchPalette.Shadow)
+                }
                 drawPath(path, container)
                 drawPath(
                     path = path,
-                    color = ink.copy(alpha = 0.85f),
+                    color = ink.copy(alpha = 0.82f),
                     style = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round),
                 )
             }
-            .padding(16.dp),
+            .padding(18.dp),
         content = content,
     )
 }
@@ -98,19 +119,19 @@ fun SketchCard(
 fun SketchDivider(
     modifier: Modifier = Modifier,
     ink: Color = SketchPalette.InkFaint,
-    strokeWidth: Dp = 1.4.dp,
+    strokeWidth: Dp = 1.1.dp,
     seed: Any? = null,
 ) {
     val s = SketchGeometry.seedOf(seed)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(12.dp)
+            .height(11.dp)
             .drawBehind {
                 val path = SketchGeometry.line(
                     from = Offset(0f, size.height / 2f),
                     to = Offset(size.width, size.height / 2f),
-                    jitter = 0.9f,
+                    jitter = 0.55f,
                     seed = s,
                 )
                 drawPath(
@@ -122,7 +143,7 @@ fun SketchDivider(
     )
 }
 
-/** 手绘主按钮。 */
+/** 手绘主按钮：墨色实心、纸色文字，按下时只缩 1.5%——反馈利落但不弹跳。 */
 @Composable
 fun SketchButton(
     label: String,
@@ -131,12 +152,22 @@ fun SketchButton(
     enabled: Boolean = true,
     seed: Any? = null,
     filled: Boolean = true,
-    tilt: Float = -0.4f,
+    tilt: Float = -0.2f,
 ) {
     val cache = remember { SketchPathCache() }
     val s = SketchGeometry.seedOf(seed, label)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.985f else 1f,
+        animationSpec = spring(
+            dampingRatio = SsqMotion.SPRING_DAMPING_TIGHT,
+            stiffness = SsqMotion.SPRING_STIFFNESS_TIGHT,
+        ),
+        label = "sketchButtonScale",
+    )
     val container = when {
-        !enabled -> SketchPalette.Canvas
+        !enabled -> SketchPalette.Well
         filled -> SketchPalette.Ink
         else -> SketchPalette.Paper
     }
@@ -148,18 +179,30 @@ fun SketchButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(50.dp)
-            .rotate(tilt)
+            .height(52.dp)
+            .scale(scale)
+            .rotate(tilt.coerceIn(-0.35f, 0.35f))
             .drawBehind {
-                val path = cache.roundRect(size, 12.dp.toPx(), 1.6.dp.toPx(), s)
+                val path = cache.roundRect(size, 14.dp.toPx(), 1.2.dp.toPx(), s)
+                if (enabled) {
+                    translate(top = 2.5.dp.toPx()) {
+                        drawPath(path, if (filled) SketchPalette.Ink.copy(alpha = 0.22f) else SketchPalette.Shadow)
+                    }
+                }
                 drawPath(path, container)
                 drawPath(
                     path = path,
-                    color = if (enabled) SketchPalette.Ink else SketchPalette.InkFaint,
-                    style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round),
+                    color = if (enabled) SketchPalette.Ink else SketchPalette.Rule,
+                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
                 )
             }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             // 读屏需要明确的按钮角色与文案：Box + clickable 默认只报"可点击"。
             // mergeDescendants 避免文案与内部 Text 重复朗读。
             .semantics(mergeDescendants = true) {
@@ -167,7 +210,7 @@ fun SketchButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = contentColor)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = contentColor, letterSpacing = 0.3.sp)
     }
 }
 
@@ -182,41 +225,66 @@ fun SketchChip(
     modifier: Modifier = Modifier,
     seed: Any? = null,
     fill: Color? = SketchPalette.Highlighter,
-    tilt: Float = -1.2f,
+    tilt: Float = -0.8f,
 ) {
     val cache = remember { SketchPathCache() }
     val s = SketchGeometry.seedOf(seed, label)
     Box(
         modifier = modifier
-            .rotate(tilt)
+            .rotate(tilt.coerceIn(-1.2f, 1.2f))
             .drawBehind {
-                val path = cache.roundRect(size, 7.dp.toPx(), 1.3.dp.toPx(), s)
+                val path = cache.roundRect(size, 7.dp.toPx(), 1.0.dp.toPx(), s)
                 if (fill != null) {
-                    drawPath(path, fill.copy(alpha = 0.9f))
+                    drawPath(path, fill.copy(alpha = 0.72f))
+                    drawPath(
+                        path = path,
+                        color = SketchPalette.Ink.copy(alpha = 0.18f),
+                        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round),
+                    )
                 } else {
                     drawPath(
                         path = path,
-                        color = SketchPalette.Ink.copy(alpha = 0.7f),
-                        style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round),
+                        color = SketchPalette.Paper.copy(alpha = 0.7f),
+                    )
+                    drawPath(
+                        path = path,
+                        color = SketchPalette.Ink.copy(alpha = 0.6f),
+                        style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round),
                     )
                 }
             }
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = SketchPalette.Ink)
     }
 }
 
-/** 小节标题：下方带一条手绘下划线。 */
+/**
+ * 小节标题：像印刷品的栏目标题——左侧一个小墨点、右侧标题、下方一条细手绘线。
+ * 不使用彩色装饰，层级只靠字重、字距与留白。
+ */
 @Composable
 fun SketchSectionTitle(
     text: String,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        Text(text, style = MaterialTheme.typography.titleMedium, color = SketchPalette.Ink)
-        Spacer(Modifier.height(3.dp))
-        SketchDivider(ink = SketchPalette.InkFaint, strokeWidth = 1.2.dp, seed = text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .background(SketchPalette.Ink, RoundedCornerShape(1.5.dp)),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.titleMedium,
+                color = SketchPalette.Ink,
+                letterSpacing = 0.2.sp,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        SketchDivider(ink = SketchPalette.InkFaint, strokeWidth = 1.0.dp, seed = text)
     }
 }
 
@@ -233,9 +301,9 @@ fun Modifier.sketchBox(
     seed: Any?,
     filled: Boolean,
     enabled: Boolean = true,
-    corner: Dp = 12.dp,
-    strokeWidth: Dp = 1.6.dp,
-    jitter: Dp = 1.5.dp,
+    corner: Dp = 10.dp,
+    strokeWidth: Dp = 1.2.dp,
+    jitter: Dp = 1.1.dp,
     onClick: (() -> Unit)? = null,
 ): Modifier {
     val cache = remember { SketchPathCache() }
@@ -248,7 +316,7 @@ fun Modifier.sketchBox(
             drawPath(path, container)
             drawPath(
                 path = path,
-                color = ink.copy(alpha = if (filled) 0f else 0.85f),
+                color = ink.copy(alpha = if (filled) 0f else 0.78f),
                 style = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round),
             )
         }
@@ -345,7 +413,7 @@ fun SketchMiniButton(
     Box(
         modifier = modifier
             .sketchBox(seed = seed, filled = filled, enabled = enabled, onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 6.dp),
+            .padding(vertical = 8.dp, horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
