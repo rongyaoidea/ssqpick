@@ -33,6 +33,8 @@ import com.ssqpick.designsystem.sketch.SketchSheet
 import com.ssqpick.designsystem.theme.SsqDimens
 import com.ssqpick.rules.CoveragePlan
 import com.ssqpick.rules.CoveragePlanner
+import com.ssqpick.rules.CoverageShape
+import com.ssqpick.rules.SumBand
 import java.util.Locale
 
 /** 选号页上的入口卡：预算覆盖是“多买覆盖”，不是预测。 */
@@ -49,7 +51,8 @@ fun CoverageEntryCard(onOpen: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "把预算拆成多注：蓝球先铺满 16 个，红球按使用次数均衡分配。" +
+            "把预算拆成多注：蓝球先铺满 16 个再循环，红球优先分给还没被用过的号。" +
+                "默认普通模式不限定形态（真随机），也可选和值、分区不空或均衡形态。" +
                 "提高的是“至少中一个奖”的频率，不是每元期望。",
             style = MaterialTheme.typography.bodySmall,
             color = SketchPalette.InkSoft,
@@ -68,8 +71,10 @@ fun CoverageEntryCard(onOpen: () -> Unit) {
 /**
  * 预算覆盖助手。
  *
- * 所有号码仍由 CSPRNG 生成；覆盖策略只决定“买几注、蓝球怎么分布”，
- * 不改变单注中奖概率。保存后不自动记账，用户买完仍需点「记录购买」。
+ * 默认普通模式：不限定形态，蓝球随机洗牌、红球最少使用优先随机抽（与原版一致）。
+ * 形态限定全部可选（和值 / 三区不空 / 四区不空 / 均衡形态，可叠加），
+ * 只决定“哪些组合能被选中”，不改变任何一注、任何奖级的概率。
+ * 保存后不自动记账，用户买完仍需点「记录购买」。
  */
 @Composable
 fun CoverageSheet(
@@ -79,19 +84,37 @@ fun CoverageSheet(
     initialBudgetYuan: Long = 10L,
 ) {
     var budgetText by rememberSaveable { mutableStateOf(initialBudgetYuan.toString()) }
+    var shape by remember { mutableStateOf(CoverageShape.NONE) }
     var plan by remember { mutableStateOf<CoveragePlan?>(CoveragePlanner.plan(initialBudgetYuan)) }
 
-    fun regenerate(value: Long) {
-        val capped = value.coerceIn(0L, CoveragePlanner.MAX_BUDGET_YUAN)
+    fun replan(budgetYuan: Long, with: CoverageShape) {
+        val capped = budgetYuan.coerceIn(0L, CoveragePlanner.MAX_BUDGET_YUAN)
         budgetText = capped.toString()
-        plan = if (capped >= CoveragePlanner.TICKET_PRICE_YUAN) CoveragePlanner.plan(capped) else null
+        shape = with
+        plan = if (capped >= CoveragePlanner.TICKET_PRICE_YUAN) {
+            CoveragePlanner.plan(capped, shape = with)
+        } else {
+            null
+        }
+    }
+
+    /** 切换形态限定：预算文本有效就立刻按新限定重出一组，不用再点「生成方案」。 */
+    fun changeShape(with: CoverageShape) {
+        shape = with
+        val value = budgetText.toLongOrNull() ?: 0L
+        plan = if (value >= CoveragePlanner.TICKET_PRICE_YUAN) {
+            CoveragePlanner.plan(value.coerceAtMost(CoveragePlanner.MAX_BUDGET_YUAN), shape = with)
+        } else {
+            null
+        }
     }
 
     SketchSheet(onDismiss = { if (!saving) onDismiss() }) { _ ->
         Text("预算覆盖", style = MaterialTheme.typography.titleMedium, color = SketchPalette.Ink)
         Spacer(Modifier.height(4.dp))
         Text(
-            "每注 2 元。蓝球按随机顺序铺满 16 个再循环；红球优先分给还没被用过的号。",
+            "每注 2 元。蓝球按随机顺序铺满 16 个再循环；红球优先给还没被用过的号。" +
+                "默认普通模式不限定形态，下面的限定都是可选的。",
             style = MaterialTheme.typography.bodySmall,
             color = SketchPalette.InkSoft,
         )
@@ -117,12 +140,78 @@ fun CoverageSheet(
                 SketchMiniButton(
                     label = "${preset}元",
                     seed = "coverage-preset-$preset",
-                    onClick = { regenerate(preset) },
+                    onClick = { replan(preset, shape) },
                     filled = budgetText == preset.toString(),
                     enabled = !saving,
                 )
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "形态限定（可选）",
+            style = MaterialTheme.typography.labelMedium,
+            color = SketchPalette.Ink,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "不选 = 普通模式，形态真随机；限定只筛号码形态，不改变任何一注的中奖概率。",
+            style = MaterialTheme.typography.labelSmall,
+            color = SketchPalette.InkFaint,
+        )
+        Text(
+            "三区 1–11 / 12–22 / 23–33 · 四区 1–8 / 9–16 / 17–24 / 25–33",
+            style = MaterialTheme.typography.labelSmall,
+            color = SketchPalette.InkFaint,
+        )
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SketchMiniButton(
+                label = "三区不空",
+                seed = "coverage-shape-z3",
+                onClick = { changeShape(shape.copy(threeZonesNonEmpty = !shape.threeZonesNonEmpty)) },
+                filled = shape.threeZonesNonEmpty,
+                enabled = !saving,
+            )
+            SketchMiniButton(
+                label = "四区不空",
+                seed = "coverage-shape-z4",
+                onClick = { changeShape(shape.copy(fourZonesNonEmpty = !shape.fourZonesNonEmpty)) },
+                filled = shape.fourZonesNonEmpty,
+                enabled = !saving,
+            )
+            SumBand.entries.forEach { band ->
+                val selected = shape.sumRange == band.range
+                SketchMiniButton(
+                    label = "和值 ${band.range.first}–${band.range.last}",
+                    seed = "coverage-shape-sum-${band.name}",
+                    onClick = { changeShape(shape.copy(sumRange = if (selected) null else band.range)) },
+                    filled = selected,
+                    enabled = !saving,
+                )
+            }
+            SketchMiniButton(
+                label = "均衡形态",
+                seed = "coverage-shape-balanced",
+                onClick = { changeShape(shape.copy(balanced = !shape.balanced)) },
+                filled = shape.balanced,
+                enabled = !saving,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (shape.isFree) {
+                "当前：普通模式（不限定形态，真随机）"
+            } else {
+                "当前：" + shapeSummary(shape)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = SketchPalette.InkSoft,
+        )
+
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SketchMiniButton(
@@ -130,7 +219,7 @@ fun CoverageSheet(
                 seed = "coverage-generate",
                 onClick = {
                     val value = budgetText.toLongOrNull() ?: 0L
-                    regenerate(value)
+                    replan(value, shape)
                 },
                 enabled = !saving,
                 filled = true,
@@ -142,7 +231,10 @@ fun CoverageSheet(
                 onClick = {
                     val value = plan?.budgetYuan ?: (budgetText.toLongOrNull() ?: 0L)
                     if (value >= CoveragePlanner.TICKET_PRICE_YUAN) {
-                        plan = CoveragePlanner.plan(value.coerceAtMost(CoveragePlanner.MAX_BUDGET_YUAN))
+                        plan = CoveragePlanner.plan(
+                            value.coerceAtMost(CoveragePlanner.MAX_BUDGET_YUAN),
+                            shape = shape,
+                        )
                     }
                 },
                 enabled = !saving && plan != null,
@@ -175,6 +267,23 @@ fun CoverageSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = SketchPalette.InkSoft,
             )
+            val sums = current.tickets.map { it.reds.sum() }
+            val odds = current.tickets.map { ticket -> ticket.reds.count { it % 2 == 1 } }
+            val sumText = if (sums.min() == sums.max()) "${sums.min()}" else "${sums.min()}–${sums.max()}"
+            val oddText = if (odds.min() == odds.max()) "${odds.min()}" else "${odds.min()}–${odds.max()}"
+            Text(
+                "红球和值 $sumText · 奇数 $oddText 个/注" +
+                    if (current.shape.balanced) " · 三区各 2 个" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = SketchPalette.InkSoft,
+            )
+            if (current.unmetShapeCount > 0) {
+                Text(
+                    "有 ${current.unmetShapeCount} 注无法同时满足所选限定，已退回普通随机补足",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SketchPalette.RedInk,
+                )
+            }
             if (current.leftoverYuan > 0) {
                 Text(
                     "预算剩余 ${current.leftoverYuan} 元（不足一注）",
@@ -235,4 +344,18 @@ fun CoverageSheet(
             color = SketchPalette.InkFaint,
         )
     }
+}
+
+/** 已选限定的简短文案（含和值预设的历史占比参照）。 */
+private fun shapeSummary(shape: CoverageShape): String {
+    val parts = ArrayList<String>()
+    shape.sumRange?.let { range ->
+        val band = SumBand.entries.firstOrNull { it.range == range }
+        val hint = band?.let { String.format(Locale.US, "，历史约 %.0f%%", it.historyShare * 100) }.orEmpty()
+        parts += "和值 ${range.first}–${range.last}$hint"
+    }
+    if (shape.threeZonesNonEmpty) parts += "三区不空"
+    if (shape.fourZonesNonEmpty) parts += "四区不空"
+    if (shape.balanced) parts += "均衡形态（三区各 2 · 奇数 3–4 · 蓝球成对）"
+    return parts.joinToString(" + ")
 }
