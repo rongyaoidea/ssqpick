@@ -283,6 +283,33 @@ class TicketViewModelTest {
     }
 
     @Test
+    fun `覆盖助手历史开奖流按日期升序且随库更新`() = runTest {
+        val repo = ReactiveDrawRepo()
+        // 仓库 observeAll 按日期倒序给，coverageDraws 要转成升序供回测逐期累计
+        repo.state.value = listOf(
+            Draw("2026003", kotlinx.datetime.LocalDate.parse("2026-01-03"), listOf(7, 10, 11, 12, 13, 14), 3),
+            Draw("2026001", kotlinx.datetime.LocalDate.parse("2026-01-01"), listOf(1, 2, 3, 4, 5, 6), 1),
+            Draw("2026002", kotlinx.datetime.LocalDate.parse("2026-01-02"), listOf(1, 2, 3, 7, 8, 9), 2),
+        )
+        val vm = reactiveVm(repo)
+        backgroundScope.launch { vm.coverageDraws.collect { } }
+        advanceUntilIdle()
+        assertEquals(listOf("2026001", "2026002", "2026003"), vm.coverageDraws.value.map { it.code })
+
+        repo.state.value += Draw(
+            "2026004",
+            kotlinx.datetime.LocalDate.parse("2026-01-04"),
+            listOf(8, 9, 10, 11, 12, 13),
+            4,
+        )
+        advanceUntilIdle()
+        assertEquals(
+            listOf("2026001", "2026002", "2026003", "2026004"),
+            vm.coverageDraws.value.map { it.code },
+        )
+    }
+
+    @Test
     fun `新开奖数据进来后已存期数跟着涨`() = runTest {
         val repo = ReactiveDrawRepo()
         repo.state.value = listOf(

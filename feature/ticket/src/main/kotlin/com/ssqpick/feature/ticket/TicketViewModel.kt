@@ -240,6 +240,10 @@ class TicketViewModel(
         .flowOn(computeDispatcher)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
+    /** 覆盖助手「历史中奖记录」用：按日期升序的开奖列表，与守号回测同源，库变化时才更新。 */
+    val coverageDraws: StateFlow<List<Draw>> = ascDraws
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val tickets: StateFlow<List<Ticket>> = ticketRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

@@ -8,7 +8,7 @@ import kotlin.math.abs
 
 class CoveragePlannerTest {
 
-    private val balanced = CoverageShape(balanced = true)
+    private val balanced = CoverageShape.BALANCED
 
     // ------------------------------------------------------------ 默认：普通模式（真实随机形态）
 
@@ -110,7 +110,7 @@ class CoveragePlannerTest {
     fun `普通模式不筛形态`() {
         var minSum = Int.MAX_VALUE
         var maxSum = Int.MIN_VALUE
-        var sums = ArrayList<Int>()
+        val sums = ArrayList<Int>()
         var oddOutside34 = 0
         var threeZoneEmpty = 0
         var fourZoneEmpty = 0
@@ -152,7 +152,7 @@ class CoveragePlannerTest {
         assertTrue(a.tickets != c.tickets)
     }
 
-    // ------------------------------------------------------------ 可选限定
+    // ------------------------------------------------------------ 可选限定：逐维度
 
     @Test
     fun `和值限定生效`() {
@@ -175,15 +175,74 @@ class CoveragePlannerTest {
     }
 
     @Test
-    fun `三区不空限定每区至少一个红球`() {
-        val shape = CoverageShape(threeZonesNonEmpty = true)
-        for (budget in listOf(10L, 50L, 100L)) {
-            repeat(20) { seed ->
-                val plan = CoveragePlanner.plan(budget, Random(seed.toLong()), shape)
+    fun `奇偶限定生效`() {
+        OddEvenRule.entries.forEach { rule ->
+            val shape = CoverageShape(oddEven = rule)
+            repeat(30) { seed ->
+                val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
+                assertEquals(0, plan.unmetShapeCount)
+                plan.tickets.forEach { ticket ->
+                    assertTrue("奇数个数越界：${ticket.reds}", ticket.reds.count { it % 2 == 1 } in rule.allowedOdd)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `大小限定生效`() {
+        BigSmallRule.entries.forEach { rule ->
+            val shape = CoverageShape(bigSmall = rule)
+            repeat(30) { seed ->
+                val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
+                assertEquals(0, plan.unmetShapeCount)
+                plan.tickets.forEach { ticket ->
+                    assertTrue("大号个数越界：${ticket.reds}", ticket.reds.count { it >= 17 } in rule.allowedBig)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `连号限定生效`() {
+        ConsecutiveRule.entries.forEach { rule ->
+            val shape = CoverageShape(consecutive = rule)
+            repeat(30) { seed ->
+                val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
+                assertEquals(0, plan.unmetShapeCount)
+                plan.tickets.forEach { ticket ->
+                    val has = ticket.reds.sorted().zipWithNext().any { (a, b) -> b - a == 1 }
+                    assertEquals("连号判定不符：${ticket.reds}", rule == ConsecutiveRule.HAS, has)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `跨度限定生效`() {
+        SpanBand.entries.forEach { band ->
+            val shape = CoverageShape(spanRange = band.range)
+            repeat(30) { seed ->
+                val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
+                assertEquals(0, plan.unmetShapeCount)
+                plan.tickets.forEach { ticket ->
+                    val span = ticket.reds.max() - ticket.reds.min()
+                    assertTrue("跨度 $span 不在 ${band.range}：${ticket.reds}", span in band.range)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `三区限定生效`() {
+        ThreeZoneRule.entries.forEach { rule ->
+            val shape = CoverageShape(threeZones = rule)
+            repeat(30) { seed ->
+                val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
                 assertEquals(0, plan.unmetShapeCount)
                 plan.tickets.forEach { ticket ->
                     CoverageShape.THREE_ZONES.forEach { zone ->
-                        assertTrue("三区有空区：${ticket.reds}", ticket.reds.any { it in zone })
+                        val c = ticket.reds.count { it in zone }
+                        assertTrue("三区个数越界：${ticket.reds}", c in rule.minPerZone..rule.maxPerZone)
                     }
                 }
             }
@@ -191,15 +250,16 @@ class CoveragePlannerTest {
     }
 
     @Test
-    fun `四区不空限定每区至少一个红球`() {
-        val shape = CoverageShape(fourZonesNonEmpty = true)
-        for (budget in listOf(10L, 50L, 100L)) {
-            repeat(20) { seed ->
-                val plan = CoveragePlanner.plan(budget, Random(seed.toLong()), shape)
+    fun `四区限定生效`() {
+        FourZoneRule.entries.forEach { rule ->
+            val shape = CoverageShape(fourZones = rule)
+            repeat(30) { seed ->
+                val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
                 assertEquals(0, plan.unmetShapeCount)
                 plan.tickets.forEach { ticket ->
                     CoverageShape.FOUR_ZONES.forEach { zone ->
-                        assertTrue("四区有空区：${ticket.reds}", ticket.reds.any { it in zone })
+                        val c = ticket.reds.count { it in zone }
+                        assertTrue("四区个数越界：${ticket.reds}", c in rule.minPerZone..rule.maxPerZone)
                     }
                 }
             }
@@ -207,21 +267,30 @@ class CoveragePlannerTest {
     }
 
     @Test
-    fun `限定可以叠加`() {
+    fun `多个维度可以叠加`() {
         val shape = CoverageShape(
             sumRange = SumBand.COMMON.range,
-            threeZonesNonEmpty = true,
-            fourZonesNonEmpty = true,
+            oddEven = OddEvenRule.NO_EXTREME,
+            bigSmall = BigSmallRule.NO_EXTREME,
+            consecutive = ConsecutiveRule.HAS,
+            spanRange = SpanBand.WIDE.range,
+            threeZones = ThreeZoneRule.NO_CROWD,
         )
-        repeat(30) { seed ->
+        repeat(20) { seed ->
             val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
             assertEquals(0, plan.unmetShapeCount)
             assertEquals(50, plan.tickets.size)
+            assertEquals(CoveragePreset.CUSTOM, plan.shape.preset)
             plan.tickets.forEach { ticket ->
                 val reds = ticket.reds
                 assertTrue("和值越界：$reds", reds.sum() in 80..124)
-                CoverageShape.THREE_ZONES.forEach { zone -> assertTrue("三区有空区：$reds", reds.any { it in zone }) }
-                CoverageShape.FOUR_ZONES.forEach { zone -> assertTrue("四区有空区：$reds", reds.any { it in zone }) }
+                assertTrue("奇数越界：$reds", reds.count { it % 2 == 1 } in 2..4)
+                assertTrue("大号越界：$reds", reds.count { it >= 17 } in 2..4)
+                assertTrue("没有连号：$reds", reds.sorted().zipWithNext().any { (a, b) -> b - a == 1 })
+                assertTrue("跨度越界：$reds", reds.max() - reds.min() in 15..30)
+                CoverageShape.THREE_ZONES.forEach { zone ->
+                    assertTrue("三区扎堆：$reds", reds.count { it in zone } in 1..3)
+                }
             }
         }
     }
@@ -238,6 +307,103 @@ class CoveragePlannerTest {
         assertTrue(plan.tickets.count { it.reds.sum() in 21..23 } <= 4)
     }
 
+    // ------------------------------------------------------------ 蓝球互补对独立开关
+
+    @Test
+    fun `蓝球互补对可单独勾选且红球仍随机`() {
+        val shape = CoverageShape(bluePairing = true)
+        val sums = ArrayList<Int>()
+        var blueFarFromMean = 0
+        repeat(30) { seed ->
+            val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
+            assertEquals(0, plan.unmetShapeCount)
+            assertEquals(CoveragePreset.CUSTOM, plan.shape.preset)
+            assertTrue("蓝球互补对不应触发红球筛选", !shape.hasExtraRedFilter)
+            val blues = plan.tickets.map { it.blue }
+            for (i in 0 until 16 step 2) {
+                assertEquals("蓝球未成互补对：$blues", 17, blues[i] + blues[i + 1])
+            }
+            assertEquals(8.5, blues.take(50).average(), 1e-9)
+            plan.tickets.forEach { sums.add(it.reds.sum()) }
+            val five = CoveragePlanner.plan(10, Random((seed + 500).toLong()), shape).tickets.map { it.blue }
+            if (abs(five.average() - 8.5) > 1.5) blueFarFromMean++
+        }
+        // 只勾蓝球：红球形态仍是真随机（会出现离群和值，5 注蓝球必然成对所以均值总在 8.5 附近）
+        assertTrue("红球被意外筛了形态", sums.min() < 75 && sums.max() > 129)
+        assertEquals("蓝球互补对下 5 注均值不应偏离 8.5 超过 1.5", 0, blueFarFromMean)
+    }
+
+    // ------------------------------------------------------------ 预设与提示
+
+    @Test
+    fun `预设识别与常见形态`() {
+        assertEquals(CoveragePreset.FREE, CoverageShape.NONE.preset)
+        assertEquals(CoveragePreset.COMMON, CoverageShape.COMMON.preset)
+        assertEquals(CoveragePreset.BALANCED, CoverageShape.BALANCED.preset)
+        assertEquals(
+            CoveragePreset.CUSTOM,
+            CoverageShape.COMMON.copy(bigSmall = BigSmallRule.NO_EXTREME).preset,
+        )
+        assertEquals(CoveragePreset.CUSTOM, CoverageShape(bluePairing = true).preset)
+
+        repeat(20) { seed ->
+            val plan = CoveragePlanner.plan(100, Random(seed.toLong()), CoverageShape.COMMON)
+            assertEquals(0, plan.unmetShapeCount)
+            assertEquals(CoveragePreset.COMMON, plan.shape.preset)
+            plan.tickets.forEach { ticket ->
+                val reds = ticket.reds
+                assertTrue("和值越界：$reds", reds.sum() in 80..124)
+                assertTrue("奇数越界：$reds", reds.count { it % 2 == 1 } in 2..4)
+                CoverageShape.THREE_ZONES.forEach { zone -> assertTrue("三区有空区：$reds", reds.any { it in zone }) }
+            }
+        }
+    }
+
+    @Test
+    fun `窄限定给出低于阈值的近似接受率`() {
+        val narrow = CoverageShape(
+            oddEven = OddEvenRule.THREE_THREE,
+            consecutive = ConsecutiveRule.NONE,
+            fourZones = FourZoneRule.BALANCED,
+        )
+        assertTrue("过窄组合的估计值应低于 0.15：${narrow.estimatedAcceptance}", narrow.estimatedAcceptance < 0.15)
+        assertTrue("常见形态估计值应大于 0.4：${CoverageShape.COMMON.estimatedAcceptance}", CoverageShape.COMMON.estimatedAcceptance > 0.4)
+        assertEquals(1.0, CoverageShape.NONE.estimatedAcceptance, 1e-12)
+        // 枚举自带的统计口径：每种规则都应是 0..1 之间的合理值
+        enumsAll { assertTrue(it in 0.2..0.95) }
+    }
+
+    private fun enumsAll(check: (Double) -> Unit) {
+        SumBand.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+        OddEvenRule.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+        BigSmallRule.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+        ConsecutiveRule.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+        SpanBand.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+        ThreeZoneRule.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+        FourZoneRule.entries.forEach {
+            check(it.acceptance)
+            check(it.historyShare)
+        }
+    }
+
     // ------------------------------------------------------------ 可选：均衡形态
 
     @Test
@@ -246,6 +412,7 @@ class CoveragePlannerTest {
             repeat(40) { seed ->
                 val plan = CoveragePlanner.plan(budget, Random(seed.toLong()), balanced)
                 assertEquals(0, plan.unmetShapeCount)
+                assertEquals(CoveragePreset.BALANCED, plan.shape.preset)
                 plan.tickets.forEach { ticket ->
                     val reds = ticket.reds
                     assertEquals(2, reds.count { it in 1..11 })
@@ -309,16 +476,17 @@ class CoveragePlannerTest {
     }
 
     @Test
-    fun `均衡形态可叠加四区不空与和值限定`() {
+    fun `均衡形态可叠加四区限定与和值限定`() {
         val shape = CoverageShape(
             sumRange = SumBand.NEAR_MEAN.range,
-            fourZonesNonEmpty = true,
+            fourZones = FourZoneRule.BALANCED,
             balanced = true,
         )
         repeat(30) { seed ->
             val plan = CoveragePlanner.plan(100, Random(seed.toLong()), shape)
             assertEquals(shape, plan.shape)
             assertEquals(0, plan.unmetShapeCount)
+            assertEquals(CoveragePreset.CUSTOM, plan.shape.preset)
             val blues = plan.tickets.map { it.blue }
             for (i in 0 until 16 step 2) assertEquals(17, blues[i] + blues[i + 1])
             plan.tickets.forEach { ticket ->
@@ -328,7 +496,9 @@ class CoveragePlannerTest {
                 assertEquals(2, reds.count { it in 12..22 })
                 assertEquals(2, reds.count { it in 23..33 })
                 assertTrue("奇数个数越界：$reds", reds.count { it % 2 == 1 } in 3..4)
-                CoverageShape.FOUR_ZONES.forEach { zone -> assertTrue("四区有空区：$reds", reds.any { it in zone }) }
+                CoverageShape.FOUR_ZONES.forEach { zone ->
+                    assertTrue("四区个数越界：$reds", reds.count { it in zone } in 1..2)
+                }
             }
         }
     }

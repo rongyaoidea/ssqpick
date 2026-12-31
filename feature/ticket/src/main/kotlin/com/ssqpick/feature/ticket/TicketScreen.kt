@@ -112,6 +112,7 @@ fun TicketScreen(
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val fingerprint by viewModel.fingerprint.collectAsStateWithLifecycle()
     val bt by viewModel.backtest.collectAsStateWithLifecycle()
+    val coverageDraws by viewModel.coverageDraws.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var coverageOpen by rememberSaveable { mutableStateOf(false) }
     var coverageSaving by remember { mutableStateOf(false) }
@@ -222,6 +223,7 @@ fun TicketScreen(
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 }
             },
+            historyDraws = coverageDraws,
         )
     }
 }

@@ -23,15 +23,92 @@ data class CoverageTicket(
 }
 
 /**
- * 和值限定预设。[range] 是红球 6 个号之和的范围（除以 6 即号码均值），
- * [historyShare] 是 2013–2026 共 2101 期历史开奖落在该区间的占比，只作参照。
+ * 和值限定预设。[range] 是红球 6 个号之和的范围（除以 6 即号码均值）。
+ *
+ * [historyShare] 是 2013–2026 共 2101 期历史开奖落在该区间的占比；
+ * [acceptance] 是全部 C(33,6)=1,107,568 个红球组合中落在该区间的比例（理论接受率）。
+ * 两者都只作参照：历史占比高不代表下一期更容易出。
  */
-enum class SumBand(val range: IntRange, val historyShare: Double) {
+enum class SumBand(val range: IntRange, val historyShare: Double, val acceptance: Double) {
     /** 均值 102 附近（红球均值 14.8–19.2）。 */
-    NEAR_MEAN(89..115, 0.487),
+    NEAR_MEAN(89..115, 0.487, 0.4618),
 
     /** 常见区间（红球均值 13.3–20.7）。 */
-    COMMON(80..124, 0.706),
+    COMMON(80..124, 0.706, 0.6979),
+}
+
+/** 红球奇偶限定（每注奇数个数）。 */
+enum class OddEvenRule(val label: String, val allowedOdd: IntRange, val historyShare: Double, val acceptance: Double) {
+    /** 不极端：奇数 2–4 个（排除全奇/全偶/5:1/1:5）。 */
+    NO_EXTREME("奇偶 2–4", 2..4, 0.837, 0.8252),
+
+    /** 严格 3:3。 */
+    THREE_THREE("奇偶 3:3", 3..3, 0.353, 0.3438),
+}
+
+/** 红球大小限定（小号 1–16，大号 17–33；每注大号个数）。 */
+enum class BigSmallRule(val label: String, val allowedBig: IntRange, val historyShare: Double, val acceptance: Double) {
+    /** 不极端：大号 2–4 个。 */
+    NO_EXTREME("大小 2–4", 2..4, 0.842, 0.8252),
+
+    /** 严格 3:3。 */
+    THREE_THREE("大小 3:3", 3..3, 0.362, 0.3438),
+}
+
+/** 红球连号限定：6 个红球里是否允许出现相邻的两个号（如 12、13）。 */
+enum class ConsecutiveRule(val label: String, val historyShare: Double, val acceptance: Double) {
+    /** 含至少一组连号。 */
+    HAS("含连号", 0.652, 0.6598),
+
+    /** 不含连号。 */
+    NONE("不含连号", 0.348, 0.3402),
+}
+
+/** 红球跨度（最大号 − 最小号）限定预设。 */
+enum class SpanBand(val range: IntRange, val historyShare: Double, val acceptance: Double) {
+    /** 18–28：历史跨度中段。 */
+    COMMON(18..28, 0.670, 0.6833),
+
+    /** 15–30：更宽松的一档。 */
+    WIDE(15..30, 0.881, 0.8850),
+}
+
+/** 三区（1–11 / 12–22 / 23–33）限定。 */
+enum class ThreeZoneRule(
+    val label: String,
+    val minPerZone: Int,
+    val maxPerZone: Int,
+    val historyShare: Double,
+    val acceptance: Double,
+) {
+    /** 三区不空：每区至少 1 个。 */
+    NOT_EMPTY("三区不空", 1, 6, 0.795, 0.7992),
+
+    /** 每区 1–3 个，不扎堆（排除 4 个以上挤在一个区）。 */
+    NO_CROWD("三区 1–3", 1, 3, 0.695, 0.6910),
+}
+
+/** 四区（1–8 / 9–16 / 17–24 / 25–33）限定。 */
+enum class FourZoneRule(
+    val label: String,
+    val minPerZone: Int,
+    val maxPerZone: Int,
+    val historyShare: Double,
+    val acceptance: Double,
+) {
+    /** 四区不空：每区至少 1 个。 */
+    NOT_EMPTY("四区不空", 1, 6, 0.456, 0.4538),
+
+    /** 四区不空且每区不超过 2 个，即 2/2/1/1 型。 */
+    BALANCED("四区 1–2", 1, 2, 0.343, 0.3276),
+}
+
+/** 预设档位：普通 / 常见 / 均衡 / 自定义。 */
+enum class CoveragePreset(val label: String) {
+    FREE("普通"),
+    COMMON("常见"),
+    BALANCED("均衡"),
+    CUSTOM("自定义"),
 }
 
 /**
@@ -39,14 +116,27 @@ enum class SumBand(val range: IntRange, val historyShare: Double) {
  *
  * 限定只决定“哪些红球组合能被选中”，不改变任何一注、任何奖级的概率：
  * 每个号码组合仍然等概率，开奖也仍然每期独立。
+ *
+ * 各维度都可以叠加；同维度内是单选（由枚举取值保证不会自相矛盾）。
+ * [COMMON] / [BALANCED] 是两个现成预设，其余组合归为自定义。
  */
 data class CoverageShape(
     /** 和值限定；null = 不限。 */
     val sumRange: IntRange? = null,
-    /** 三区不空：1–11 / 12–22 / 23–33 每区至少 1 个红球。 */
-    val threeZonesNonEmpty: Boolean = false,
-    /** 四区不空：1–8 / 9–16 / 17–24 / 25–33 每区至少 1 个红球。 */
-    val fourZonesNonEmpty: Boolean = false,
+    /** 奇偶限定；null = 不限。 */
+    val oddEven: OddEvenRule? = null,
+    /** 大小限定；null = 不限。 */
+    val bigSmall: BigSmallRule? = null,
+    /** 连号限定；null = 不限。 */
+    val consecutive: ConsecutiveRule? = null,
+    /** 跨度限定；null = 不限。 */
+    val spanRange: IntRange? = null,
+    /** 三区限定；null = 不限。 */
+    val threeZones: ThreeZoneRule? = null,
+    /** 四区限定；null = 不限。 */
+    val fourZones: FourZoneRule? = null,
+    /** 蓝球互补对：相邻两注蓝球和为 17（可单独勾选，不必选均衡形态）。 */
+    val bluePairing: Boolean = false,
     /**
      * 均衡形态：每注三区各 2 个、奇数 3 或 4 个，蓝球按互补对 (1,16)…(8,9) 交替。
      * 可以和上面的限定叠加（叠加时还要同时满足上面的条件）。
@@ -54,13 +144,57 @@ data class CoverageShape(
     val balanced: Boolean = false,
 ) {
     /** 普通模式：没有任何限定。 */
-    val isFree: Boolean get() = sumRange == null && !threeZonesNonEmpty && !fourZonesNonEmpty && !balanced
+    val isFree: Boolean get() = this == NONE
 
-    /** 除均衡外，是否还有额外的红球筛选条件。 */
-    val hasExtraRedFilter: Boolean get() = sumRange != null || threeZonesNonEmpty || fourZonesNonEmpty
+    /** 是否使用蓝球互补对：均衡形态自带，也可以单独勾选。 */
+    val pairedBlues: Boolean get() = balanced || bluePairing
+
+    /** 除均衡结构外，是否还有红球筛选条件（决定走普通随机还是带限定的抽取）。 */
+    val hasExtraRedFilter: Boolean
+        get() = sumRange != null || oddEven != null || bigSmall != null || consecutive != null ||
+            spanRange != null || threeZones != null || fourZones != null
+
+    /** 当前形状对应的预设档位；不是现成预设就是自定义。 */
+    val preset: CoveragePreset
+        get() = when (this) {
+            NONE -> CoveragePreset.FREE
+            COMMON -> CoveragePreset.COMMON
+            BALANCED -> CoveragePreset.BALANCED
+            else -> CoveragePreset.CUSTOM
+        }
+
+    /**
+     * 红球筛选条件的近似理论接受率：各维度在全部红球组合里的占比相乘。
+     *
+     * 各维度并不完全独立，这里只用来在 UI 提示“限定是否叠得过窄”（低于约 15% 时
+     * 重试会明显放宽红球的次数均衡）。均衡形态走结构化抽签，不计入这里。
+     * 和值范围不是预设值时无法估计，按 1.0（不影响）处理。
+     */
+    val estimatedAcceptance: Double
+        get() {
+            var p = 1.0
+            sumRange?.let { range -> p *= SumBand.entries.firstOrNull { it.range == range }?.acceptance ?: 1.0 }
+            oddEven?.let { p *= it.acceptance }
+            bigSmall?.let { p *= it.acceptance }
+            consecutive?.let { p *= it.acceptance }
+            spanRange?.let { range -> p *= SpanBand.entries.firstOrNull { it.range == range }?.acceptance ?: 1.0 }
+            threeZones?.let { p *= it.acceptance }
+            fourZones?.let { p *= it.acceptance }
+            return p
+        }
 
     companion object {
         val NONE = CoverageShape()
+
+        /** 常见形态：和值 80–124 + 奇偶 2–4 + 三区不空（理论 51.3%，历史 52.2%）。 */
+        val COMMON = CoverageShape(
+            sumRange = SumBand.COMMON.range,
+            oddEven = OddEvenRule.NO_EXTREME,
+            threeZones = ThreeZoneRule.NOT_EMPTY,
+        )
+
+        /** 均衡形态：三区各 2 + 奇数 3–4 + 蓝球互补对。 */
+        val BALANCED = CoverageShape(balanced = true)
 
         /** 三区分法：1–11 / 12–22 / 23–33，与选号指纹口径一致。 */
         val THREE_ZONES: List<IntRange> = listOf(1..11, 12..22, 23..33)
@@ -105,6 +239,9 @@ object CoveragePlanner {
     private const val ALL_RED_COMBINATIONS = 1_107_568L
     private val redFourPlusProbability = RED_FOUR_PLUS_COUNT.toDouble() / ALL_RED_COMBINATIONS
 
+    /** 大号下限：17–33 为大号，1–16 为小号。 */
+    private const val BIG_MIN = 17
+
     /** 均衡形态：每注 6 个红球里奇数个数的长期均值 = 6 × 17/33（号码池 17 奇 16 偶）。 */
     private const val ODD_TARGET_NUMERATOR = 102
     private const val POOL_SIZE = 33
@@ -139,7 +276,8 @@ object CoveragePlanner {
      *
      * 形态交给 [shape] 决定，默认 [CoverageShape.NONE] = 普通模式：
      * - 普通模式：不筛形态，蓝球随机洗牌、红球随机抽，每注和值/奇偶/区间都是真随机形态；
-     * - 可选限定（可多选叠加）：和值范围、三区不空、四区不空、均衡形态。
+     * - 可选限定（可多选叠加）：和值、奇偶、大小、连号、跨度、三区/四区、蓝球互补对、均衡形态；
+     *   也等价于选预设 [CoverageShape.COMMON] / [CoverageShape.BALANCED]。
      *
      * 限定只筛形态，不改变任何一注、任何奖级的概率；带限定时“满足限定”优先于严格的次数均衡，
      * 极端情况下无法满足的注会退回普通随机并计入 [CoveragePlan.unmetShapeCount]。
@@ -165,7 +303,7 @@ object CoveragePlanner {
             )
         }
 
-        val blues = if (shape.balanced) balancedBlues(random) else shuffledBlues(random)
+        val blues = if (shape.pairedBlues) balancedBlues(random) else shuffledBlues(random)
         val usage = IntArray(34)
         val usedRedSets = HashSet<List<Int>>()
         val result = ArrayList<CoverageTicket>(tickets)
@@ -224,7 +362,7 @@ object CoveragePlanner {
     private fun shuffledBlues(random: Random): List<Int> = (1..16).toMutableList().also { it.shuffle(random) }
 
     /**
-     * 均衡形态的蓝球顺序：互补对 (1,16)…(8,9) 随机排列，每对内部随机决定先出哪个。
+     * 蓝球互补对顺序：互补对 (1,16)…(8,9) 随机排列，每对内部随机决定先出哪个。
      *
      * 每相邻两注的蓝球之和恒为 17：前 2m 注的蓝球均值恰为 8.5；
      * 前 16 注仍恰好覆盖 1–16 各一次，之后从头循环。
@@ -295,19 +433,37 @@ object CoveragePlanner {
         return RedPick(pickFreeReds(usage, usedRedSets, random), shapeSatisfied = false)
     }
 
-    /** 红球是否满足 [shape] 的和值/三区/四区条件；均衡结构由均衡抽签本身保证。 */
+    /**
+     * 红球是否满足 [shape] 的全部筛选条件（和值、奇偶、大小、连号、跨度、三区、四区）；
+     * 均衡结构由均衡抽签本身保证。
+     */
     private fun matchesShape(reds: List<Int>, shape: CoverageShape): Boolean {
         shape.sumRange?.let { range -> if (reds.sum() !in range) return false }
-        if (shape.threeZonesNonEmpty && !coversAll(reds, CoverageShape.THREE_ZONES)) return false
-        if (shape.fourZonesNonEmpty && !coversAll(reds, CoverageShape.FOUR_ZONES)) return false
+        shape.oddEven?.let { rule -> if (reds.count { it % 2 == 1 } !in rule.allowedOdd) return false }
+        shape.bigSmall?.let { rule -> if (reds.count { it >= BIG_MIN } !in rule.allowedBig) return false }
+        shape.consecutive?.let { rule ->
+            val hasConsecutive = reds.sorted().zipWithNext().any { (a, b) -> b - a == 1 }
+            if (hasConsecutive != (rule == ConsecutiveRule.HAS)) return false
+        }
+        shape.spanRange?.let { range ->
+            if (reds.max() - reds.min() !in range) return false
+        }
+        shape.threeZones?.let { rule ->
+            for (zone in CoverageShape.THREE_ZONES) {
+                if (reds.count { it in zone } !in rule.minPerZone..rule.maxPerZone) return false
+            }
+        }
+        shape.fourZones?.let { rule ->
+            for (zone in CoverageShape.FOUR_ZONES) {
+                if (reds.count { it in zone } !in rule.minPerZone..rule.maxPerZone) return false
+            }
+        }
         return true
     }
 
-    private fun coversAll(reds: List<Int>, zones: List<IntRange>): Boolean = zones.all { zone -> reds.any { it in zone } }
-
     /**
      * 均衡形态的一注红球：三区各 2 个、奇数总数 = [targetOdds]，在区内奇/偶堆里取被使用次数最少的号；
-     * 叠了和值/分区限定时要同时满足。重试用尽时在同一配额下穷举所有未用且满足限定的组合（最小代价优先）。
+     * 叠了其他限定时要同时满足。重试用尽时在同一配额下穷举所有未用且满足限定的组合（最小代价优先）。
      * 连穷举都没有候选时返回 null，由调用方退回带限定的普通随机。
      */
     private fun pickBalancedReds(
