@@ -172,6 +172,12 @@ class DrawRepositoryImpl(
     }
 }
 
+/** 批量保存的一项：号码 + 备注。 */
+data class TicketSaveRequest(
+    val draft: TicketDraft,
+    val label: String? = null,
+)
+
 interface TicketRepository {
     fun observeAll(): Flow<List<Ticket>>
     suspend fun all(): List<Ticket>
@@ -185,6 +191,15 @@ interface TicketRepository {
      * 否则恢复后票的"对应期号"会整体漂移到恢复当天。
      */
     suspend fun import(ticket: Ticket): Long = save(ticket.draft, ticket.label)
+
+    /**
+     * 一批票在同一个事务里保存，返回与 [requests] 同序的自增 id；要么全写入、要么一条不写。
+     * 默认实现逐条调用 [save]（测试替身不必实现）；生产实现是单事务。
+     */
+    suspend fun saveAll(requests: List<TicketSaveRequest>): List<Long> = requests.map { save(it.draft, it.label) }
+
+    /** 同 [saveAll]，但按 [Ticket] 原样导入（保留 createdAt）；生产实现是单事务。 */
+    suspend fun importAll(tickets: List<Ticket>): List<Long> = tickets.map { import(it) }
 }
 
 class TicketRepositoryImpl(
@@ -208,16 +223,18 @@ class TicketRepositoryImpl(
 
     override suspend fun save(draft: TicketDraft, label: String?): Long = withContext(io) {
         ticketQueries.transactionWithResult {
-            ticketQueries.insertTicket(
-                created_at = System.currentTimeMillis(),
-                label = label,
-                red_bold = draft.redBold.toList().encode(),
-                red_picked = draft.redPicked.toList().encode(),
-                blue_bold = draft.blueBold.toList().encode(),
-                blue_picked = draft.bluePicked.toList().encode(),
-            )
-            // insert 返回受影响行数，拿真正的自增 id 要靠 last_insert_rowid
-            ticketQueries.selectLastInsertRowId().executeAsOne()
+            insertTicket(createdAt = System.currentTimeMillis(), label = label, draft = draft)
+        }
+    }
+
+    override suspend fun saveAll(requests: List<TicketSaveRequest>): List<Long> {
+        if (requests.isEmpty()) return emptyList()
+        return withContext(io) {
+            ticketQueries.transactionWithResult {
+                // 同一批同一时刻保存：绑定同一期开奖
+                val createdAt = System.currentTimeMillis()
+                requests.map { insertTicket(createdAt = createdAt, label = it.label, draft = it.draft) }
+            }
         }
     }
 
@@ -237,18 +254,41 @@ class TicketRepositoryImpl(
 
     override suspend fun import(ticket: Ticket): Long = withContext(io) {
         ticketQueries.transactionWithResult {
-            ticketQueries.insertTicket(
-                created_at = ticket.createdAtEpochMs,
-                label = ticket.label,
-                red_bold = ticket.draft.redBold.toList().encode(),
-                red_picked = ticket.draft.redPicked.toList().encode(),
-                blue_bold = ticket.draft.blueBold.toList().encode(),
-                blue_picked = ticket.draft.bluePicked.toList().encode(),
-            )
-            ticketQueries.selectLastInsertRowId().executeAsOne()
+            insertTicket(createdAt = ticket.createdAtEpochMs, label = ticket.label, draft = ticket.draft)
         }
     }
+
+    override suspend fun importAll(tickets: List<Ticket>): List<Long> {
+        if (tickets.isEmpty()) return emptyList()
+        return withContext(io) {
+            ticketQueries.transactionWithResult {
+                tickets.map { insertTicket(createdAt = it.createdAtEpochMs, label = it.label, draft = it.draft) }
+            }
+        }
+    }
+
+    /** 在已开启的事务里插入一张票并返回自增 id；调用方负责开事务。 */
+    private fun insertTicket(createdAt: Long, label: String?, draft: TicketDraft): Long {
+        ticketQueries.insertTicket(
+            created_at = createdAt,
+            label = label,
+            red_bold = draft.redBold.toList().encode(),
+            red_picked = draft.redPicked.toList().encode(),
+            blue_bold = draft.blueBold.toList().encode(),
+            blue_picked = draft.bluePicked.toList().encode(),
+        )
+        // insert 返回受影响行数，拿真正的自增 id 要靠 last_insert_rowid
+        return ticketQueries.selectLastInsertRowId().executeAsOne()
+    }
 }
+
+/** 恢复备份时批量导入的一笔购买（[ticketId] 已按本次恢复的票映射好）。 */
+data class PurchaseImport(
+    val ticketId: Long,
+    val purchasedAtEpochMs: Long,
+    val costYuan: Long,
+    val settled: Boolean = false,
+)
 
 interface PurchaseRepository {
     fun observeAll(): Flow<List<Purchase>>
@@ -265,6 +305,11 @@ interface PurchaseRepository {
         costYuan: Long,
         settled: Boolean = false,
     ) = record(ticketId, costYuan)
+
+    /** 一批购买在同一个事务里导入；要么全写入、要么一条不写。默认实现逐条 [import]。 */
+    suspend fun importAll(rows: List<PurchaseImport>) {
+        rows.forEach { import(it.ticketId, it.purchasedAtEpochMs, it.costYuan, it.settled) }
+    }
     suspend fun settle(ids: List<Long>)
     suspend fun delete(id: Long)
 }
@@ -307,6 +352,22 @@ class PurchaseRepositoryImpl(
                 cost_yuan = costYuan,
                 settled = if (settled) 1L else 0L,
             )
+        }
+    }
+
+    override suspend fun importAll(rows: List<PurchaseImport>) {
+        if (rows.isEmpty()) return
+        withContext(io) {
+            purchaseQueries.transaction {
+                rows.forEach { r ->
+                    purchaseQueries.insertImportedPurchase(
+                        ticket_id = r.ticketId,
+                        purchased_at = r.purchasedAtEpochMs,
+                        cost_yuan = r.costYuan,
+                        settled = if (r.settled) 1L else 0L,
+                    )
+                }
+            }
         }
     }
 

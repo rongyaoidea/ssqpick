@@ -21,6 +21,19 @@ jobs:
       contents: write # 创建 Release 与上传附件必需
     steps:
       - uses: actions/checkout@v4
+        with:
+          # workflow_dispatch 传入 tag 时，必须构建 tag 指向的提交，而不是默认分支 HEAD
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: 校验 tag 与 appVersion 一致
+        run: |
+          REF="${{ inputs.tag || github.ref_name }}"
+          APP=$(grep -oE '^appVersion = "[0-9.]+"' gradle/libs.versions.toml | head -1 | sed -E 's/.*"([0-9.]+)"/\1/')
+          if [ "v$APP" != "$REF" ]; then
+            echo "::error::tag ($REF) 与 gradle/libs.versions.toml 的 appVersion (v$APP) 不一致，已中止。"
+            exit 1
+          fi
+          echo "tag $REF 与 appVersion $APP 一致"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3

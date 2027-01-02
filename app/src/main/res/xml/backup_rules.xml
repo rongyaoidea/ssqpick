@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 9 及以下的自动备份范围（Android 10+ 见 data_extraction_rules.xml）。
+    偏好设置：草稿、预算、策略配置、通知开关；
+    数据库：存票与购买记录（ssq.db 及其 wal/shm，位于 database 目录），换机后不丢账本。
+-->
 <full-backup-content>
     <include domain="sharedpref" path="." />
+    <include domain="database" path="." />
 </full-backup-content>

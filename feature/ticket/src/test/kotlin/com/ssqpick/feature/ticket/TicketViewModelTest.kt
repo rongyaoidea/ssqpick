@@ -5,12 +5,14 @@ import com.ssqpick.model.Purchase
 import com.ssqpick.model.Ticket
 import com.ssqpick.model.TicketDraft
 import com.ssqpick.model.TicketKind
+import com.ssqpick.rules.CoveragePlanner
 import com.ssqpick.rules.TicketRules
 import com.ssqpick.rules.strategy.StrategyAutoWindow
 import com.ssqpick.store.DrawRepository
 import com.ssqpick.store.PurchaseRepository
 import com.ssqpick.store.SyncResult
 import com.ssqpick.store.TicketRepository
+import com.ssqpick.store.TicketSaveRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.Random
 
 /**
  * 胆拖点选逻辑：胆与拖互斥、模式切换不丢号。
@@ -502,5 +505,49 @@ class TicketViewModelTest {
         advanceUntilIdle()
         assertEquals(1, purchases.rows.size)
         assertTrue(vm.ui.value.actionMessage?.contains("撤销") == true)
+    }
+
+    @Test
+    fun `覆盖票整批一次事务保存_失败不落半套`() = runTest {
+        val batches = mutableListOf<List<TicketSaveRequest>>()
+        var fail = false
+        val repo = object : TicketRepository {
+            override fun observeAll(): Flow<List<Ticket>> = flowOf(emptyList())
+            override suspend fun all(): List<Ticket> = emptyList()
+            override suspend fun save(draft: TicketDraft, label: String?): Long = error("覆盖票不应逐条 save")
+            override suspend fun rename(id: Long, label: String?) = Unit
+            override suspend fun delete(id: Long) = Unit
+            override suspend fun saveAll(requests: List<TicketSaveRequest>): List<Long> {
+                batches += requests
+                if (fail) error("disk full")
+                return requests.indices.map { it + 1L }
+            }
+        }
+        val vm = TicketViewModel(repo, FakeDrawRepo(), FakePurchaseRepo(), FakeDraftStorage(), computeDispatcher = dispatcher)
+        val plan = CoveragePlanner.plan(10, Random(3))
+        var message: String? = null
+
+        vm.saveCoverage(plan) { message = it }
+        advanceUntilIdle()
+        assertEquals("整批只调用一次 saveAll（单事务）", 1, batches.size)
+        assertEquals(5, batches.single().size)
+        assertEquals("覆盖 10元 · 1/5", batches.single().first().label)
+        assertEquals("覆盖 10元 · 5/5", batches.single().last().label)
+        assertTrue(message!!.contains("已保存 5 注覆盖票"))
+        assertEquals(message, vm.ui.value.actionMessage)
+
+        // 事务失败：不逐条写，只报告失败；重试成功才会再次整批写入
+        fail = true
+        vm.saveCoverage(plan) { message = it }
+        advanceUntilIdle()
+        assertEquals(2, batches.size)
+        assertTrue(message!!.contains("整批未写入"))
+        assertEquals(message, vm.ui.value.actionMessage)
+
+        fail = false
+        vm.saveCoverage(plan) { message = it }
+        advanceUntilIdle()
+        assertEquals(3, batches.size)
+        assertTrue(message!!.contains("已保存 5 注覆盖票"))
     }
 }

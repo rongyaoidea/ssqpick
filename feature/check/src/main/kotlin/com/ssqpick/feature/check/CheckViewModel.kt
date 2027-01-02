@@ -47,11 +47,26 @@ class CheckViewModel(
     private val _ui = MutableStateFlow(CheckUiState())
     val ui: StateFlow<CheckUiState> = _ui.asStateFlow()
 
+    /**
+     * 是否跟随最新一期：默认 / 核对最新一期（[checkAgainst] 传 null 或点名当前最新那期）为 true；
+     * 手动选了旧的一期后为 false，新开奖到来时不打断当前核对，直到再次核对最新一期。
+     */
+    private var followLatest = true
+
     init {
-        // 目标期号跟随开奖库：后台 Worker 拉到新一期后，重进本页不用手动同步也能看到最新
+        // 目标期号默认跟随最新开奖：后台 Worker 拉到新一期后，重进本页不用手动同步也能看到最新。
+        //
+        // 用户在核对旧的一期时不跟随：新开奖到来只更新可选列表，不能把 target 悄悄换成最新一期——
+        // 那样目标卡是新的、下面 results 还是旧期的，两处对不上。
+        // 正在跟随时，之前核对过就按新一期重新核对一遍，让目标与结果一起更新。
         viewModelScope.launch {
             drawRepository.observeNewest().collect { newest ->
-                _ui.value = _ui.value.copy(target = newest)
+                if (!followLatest) return@collect
+                val cur = _ui.value
+                when {
+                    cur.selectedCode == null -> _ui.value = cur.copy(target = newest)
+                    newest != null && newest.code != cur.selectedCode -> launchCheck(newest.code)
+                }
             }
         }
         // 按期核对需要整份开奖库（至少期号/日期）；数据量 2000+ 期，只在内存里放列表，不复制进 UI
@@ -91,6 +106,14 @@ class CheckViewModel(
      * 一个没有意义的"未中奖"。
      */
     fun checkAgainst(code: String? = null) {
+        // 核对最新一期（code == null），或点名核对的就是当前最新那期：重新进入跟随状态；
+        // 手动挑旧的一期：退出跟随，之后新开奖到来不打断这次核对。
+        val newestCode = _ui.value.availableDraws.maxByOrNull { it.date }?.code
+        followLatest = code == null || code == newestCode
+        launchCheck(code)
+    }
+
+    private fun launchCheck(code: String?) {
         viewModelScope.launch {
             val draws = drawRepository.all()
             if (draws.isEmpty()) {

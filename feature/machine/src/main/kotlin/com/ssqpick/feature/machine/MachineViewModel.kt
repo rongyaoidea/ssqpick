@@ -13,6 +13,7 @@ import com.ssqpick.rules.TicketRules
 import com.ssqpick.rules.targetLabel
 import com.ssqpick.store.SettingsStorage
 import com.ssqpick.store.TicketRepository
+import com.ssqpick.store.TicketSaveRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -253,22 +254,24 @@ class MachineViewModel(
         _ui.value = _ui.value.copy(selectedBets = emptySet())
     }
 
-    /** 把勾选的注逐注存成单式票。 */
+    /** 把勾选的注逐注存成单式票；整批一个事务（要么全存、要么全不存）。 */
     fun saveSelected() {
         val state = _ui.value
         if (!state.machine.isComplete || state.saved || state.selectedBets.isEmpty()) return
         viewModelScope.launch {
-            var lastId = 0L
             // 逐注存：每注都是独立单式票，对奖与状态都按单注走
             val ordered = state.pickedBets.filter { it in state.selectedBets }
-            for (bet in ordered) {
-                lastId = ticketRepository.save(
-                    draft = TicketDraft(
-                        redPicked = bet.red.toSet(),
-                        bluePicked = bet.blues.toSet(),
-                    ),
-                )
-            }
+            val ids = ticketRepository.saveAll(
+                ordered.map { bet ->
+                    TicketSaveRequest(
+                        draft = TicketDraft(
+                            redPicked = bet.red.toSet(),
+                            bluePicked = bet.blues.toSet(),
+                        ),
+                    )
+                },
+            )
+            val lastId = ids.lastOrNull() ?: 0L
             val period = targetLabel(
                 System.currentTimeMillis(),
                 historyProvider.history(state.machine.toDraft()).asReversed(),

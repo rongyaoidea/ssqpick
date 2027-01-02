@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 12+ 的云备份与设备间迁移范围：
+    必须同时包含 sharedpref（草稿/预算/策略配置/通知开关）和 database（存票与购买记录），
+    否则会出现"草稿恢复了、存票和账本却没了"的半套恢复。
+-->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
     </device-transfer>
 </data-extraction-rules>

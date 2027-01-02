@@ -8,6 +8,7 @@ import com.ssqpick.model.BackupPurchase
 import com.ssqpick.model.BackupTicket
 import com.ssqpick.model.Draw
 import com.ssqpick.model.Ticket
+import com.ssqpick.model.TicketDraft
 import com.ssqpick.rules.CoOccurrenceReport
 import com.ssqpick.rules.DataQuality
 import com.ssqpick.rules.FollowReport
@@ -19,6 +20,7 @@ import com.ssqpick.rules.computeStats
 import com.ssqpick.rules.dataQualityOf
 import com.ssqpick.rules.followersOf
 import com.ssqpick.store.DrawRepository
+import com.ssqpick.store.PurchaseImport
 import com.ssqpick.store.PurchaseRepository
 import com.ssqpick.store.SettingsStorage
 import com.ssqpick.store.SyncResult
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -174,8 +177,8 @@ class DataViewModel(
         .flowOn(computeDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** 导出自己的号码与购买记录（不含开奖库，开奖数据可重新同步）。 */
-    suspend fun buildBackupJson(): String {
+    /** 导出自己的号码与购买记录（不含开奖库，开奖数据可重新同步）。编码在计算线程，不占主线程。 */
+    suspend fun buildBackupJson(): String = withContext(computeDispatcher) {
         val tickets = ticketRepository?.all().orEmpty()
         val purchases = purchaseRepository?.all().orEmpty()
         val indexById = tickets.mapIndexed { i, t -> t.id to i }.toMap()
@@ -202,67 +205,87 @@ class DataViewModel(
                 }
             },
         )
-        return BackupCodec.encode(bundle)
+        BackupCodec.encode(bundle)
     }
 
     /**
      * 合并式恢复：只新增，不覆盖、不清空。
      * 同一张票（创建时间 + 号码相同）与同一笔购买（票 + 时间相同）会跳过。
+     *
+     * JSON 解析放在 [computeDispatcher]，不占主线程；新增的票、购买各自在一个事务里批量写入
+     * （[TicketRepository.importAll] / [PurchaseRepository.importAll]），任一批失败整批回滚，
+     * 重跑恢复按"跳过重复"幂等续上。
      */
-    suspend fun restoreBackupJson(text: String): String {
-        if (text.length > MAX_BACKUP_CHARS) return "恢复失败：文件过大"
+    suspend fun restoreBackupJson(text: String): String = withContext(computeDispatcher) {
+        if (text.length > MAX_BACKUP_CHARS) return@withContext "恢复失败：文件过大"
         val bundle = try {
             BackupCodec.decode(text)
         } catch (e: IllegalArgumentException) {
-            return "恢复失败：${e.message ?: "备份格式不正确"}"
+            return@withContext "恢复失败：${e.message ?: "备份格式不正确"}"
         }
-        val ticketRepo = ticketRepository ?: return "恢复失败：存储未就绪"
-        val purchaseRepo = purchaseRepository ?: return "恢复失败：存储未就绪"
+        val ticketRepo = ticketRepository ?: return@withContext "恢复失败：存储未就绪"
+        val purchaseRepo = purchaseRepository ?: return@withContext "恢复失败：存储未就绪"
 
-        val existingTickets = ticketRepo.all()
-        val idByKey = existingTickets
+        val existingByKey = ticketRepo.all()
             .associate { (it.createdAtEpochMs to it.draft) to it.id }
-            .toMutableMap()
-        val idMap = HashMap<Int, Long>()
-        var addedTickets = 0
+        // 每张备份票最终对应的 id：>= 0 是已有/导入后的真实 id；< 0 暂存“它在 fresh 里的下标 + 1”的相反数
+        val resolved = LongArray(bundle.tickets.size) { -1L }
+        val fresh = ArrayList<Ticket>()
+        val freshPosByKey = HashMap<Pair<Long, TicketDraft>, Int>()
         var skippedTickets = 0
         bundle.tickets.forEachIndexed { index, bt ->
             val draft = bt.toDraft()
             val key = bt.createdAtEpochMs to draft
-            val knownId = idByKey[key]
-            if (knownId != null) {
-                idMap[index] = knownId
-                skippedTickets++
-            } else {
-                val id = ticketRepo.import(
-                    Ticket(
+            val existingId = existingByKey[key]
+            val freshPos = freshPosByKey[key]
+            when {
+                existingId != null -> {
+                    resolved[index] = existingId
+                    skippedTickets++
+                }
+
+                freshPos != null -> {
+                    resolved[index] = -(freshPos + 1L)
+                    skippedTickets++
+                }
+
+                else -> {
+                    freshPosByKey[key] = fresh.size
+                    fresh += Ticket(
                         createdAtEpochMs = bt.createdAtEpochMs,
                         label = bt.label?.take(40)?.trim()?.ifBlank { null },
                         draft = draft,
-                    ),
-                )
-                idMap[index] = id
-                idByKey[key] = id
-                addedTickets++
+                    )
+                    resolved[index] = -fresh.size.toLong()
+                }
+            }
+        }
+        if (fresh.isNotEmpty()) {
+            val freshIds = ticketRepo.importAll(fresh)
+            for (i in resolved.indices) {
+                if (resolved[i] < 0L) {
+                    val pos = (-resolved[i] - 1L).toInt()
+                    resolved[i] = freshIds[pos]
+                }
             }
         }
 
         val seenPurchases = purchaseRepo.all()
             .map { it.ticketId to it.purchasedAtEpochMs }
             .toHashSet()
-        var addedPurchases = 0
+        val newPurchases = ArrayList<PurchaseImport>()
         var skippedPurchases = 0
         bundle.purchases.forEach { bp ->
-            val ticketId = idMap[bp.ticketIndex] ?: return@forEach
+            val ticketId = resolved.getOrNull(bp.ticketIndex) ?: return@forEach
             if (!seenPurchases.add(ticketId to bp.purchasedAtEpochMs)) {
                 skippedPurchases++
             } else {
-                purchaseRepo.import(ticketId, bp.purchasedAtEpochMs, bp.costYuan, bp.settled)
-                addedPurchases++
+                newPurchases += PurchaseImport(ticketId, bp.purchasedAtEpochMs, bp.costYuan, bp.settled)
             }
         }
+        purchaseRepo.importAll(newPurchases)
 
-        return "恢复完成：新增 $addedTickets 张号码、$addedPurchases 笔购买；" +
+        "恢复完成：新增 ${fresh.size} 张号码、新增 ${newPurchases.size} 笔购买；" +
             "跳过 $skippedTickets 张重复号码、$skippedPurchases 笔重复购买。"
     }
 

@@ -47,6 +47,7 @@ import com.ssqpick.store.DrawRepository
 import com.ssqpick.store.PurchaseRepository
 import com.ssqpick.store.SyncResult
 import com.ssqpick.store.TicketRepository
+import com.ssqpick.store.TicketSaveRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -950,22 +951,26 @@ class TicketViewModel(
     /**
      * 保存预算覆盖方案：每注一个 6+1，蓝球尽量不同。
      *
+     * 整批在一个事务里写入（[TicketRepository.saveAll]）：要么全部保存、要么一条不写，
+     * 不会出现"存了一半、重试又重复"的半套覆盖票。
      * 只保存号码，不自动记录购买——用户仍需在彩票店买完后再点「记录购买」。
      */
     fun saveCoverage(plan: CoveragePlan, onDone: (String) -> Unit = {}) {
         if (plan.tickets.isEmpty()) return
         viewModelScope.launch {
             val result = runCatching {
-                plan.tickets.forEachIndexed { index, ticket ->
-                    ticketRepository.save(
-                        draft = ticket.toDraft(),
-                        label = "覆盖 ${plan.costYuan}元 · ${index + 1}/${plan.tickets.size}",
-                    )
-                }
+                ticketRepository.saveAll(
+                    plan.tickets.mapIndexed { index, ticket ->
+                        TicketSaveRequest(
+                            draft = ticket.toDraft(),
+                            label = "覆盖 ${plan.costYuan}元 · ${index + 1}/${plan.tickets.size}",
+                        )
+                    },
+                )
             }
             val message = result.fold(
                 onSuccess = { "已保存 ${plan.tickets.size} 注覆盖票（${plan.costYuan} 元）" },
-                onFailure = { "覆盖票保存失败：${it.message ?: "未知错误"}" },
+                onFailure = { "覆盖票保存失败（整批未写入）：${it.message ?: "未知错误"}" },
             )
             _ui.value = _ui.value.copy(actionMessage = message)
             onDone(message)
